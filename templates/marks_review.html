@@ -1,0 +1,20 @@
+{% extends 'base.html' %}{% block title %}Marks check{% endblock %}{% block body %}
+<style>.ai input{background:#fef9c3;border-color:#eab308}.bad{background:#fee2e2!important;border-color:#dc2626!important}.mk{width:62px;text-align:center;padding:6px 4px!important}.t.mk-t th{text-align:center;font-size:12px}.t.mk-t td{padding:3px}</style>
+<div class="box"><h2>📝 Marks — Class {{ cls }} · {{ exam }}</h2>
+{% if draft %}<div class="err" style="background:#fffbeb;color:#92400e">🤖 AI ne photo se padha. <b>Peele cells AI ne bhare hain</b> — apni sheet se match karke dekh lo. Galat ho to seedha badlo. Max se zyada number laal ho jata hai. Save dabane par hi data save hoga.</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">{% for im in draft.images %}<a target="_blank" href="{{ url_for('scan_img', name=im) }}"><img src="{{ url_for('scan_img', name=im) }}" style="height:110px;border:1px solid #ddd;border-radius:6px"></a>{% endfor %}</div>
+{% if unmatched %}<div class="err">Photo me ye roll no. mile jo is class me nahi hain (chhod diye): {{ unmatched|join(', ') }}</div>{% endif %}
+{% else %}<p class="sub">Seedha type karo. Absent ho to <b>AB</b>. Khali cell = marks nahi (hata diye jayenge).</p>{% endif %}
+<a class="btn gh sm" href="{{ url_for('marks', **{'class': cls, 'exam': exam}) }}">← Marks page</a></div>
+<form method="post" class="box"><input type="hidden" name="class" value="{{ cls }}"><input type="hidden" name="exam" value="{{ exam }}">
+<div class="scroll" style="max-height:70vh"><table class="t mk-t"><tr><th rowspan="2">Roll</th><th rowspan="2" style="text-align:left;min-width:150px">Naam</th>
+{% for g,cs in groups %}<th colspan="{{ cs|length }}">{{ g }}</th>{% endfor %}{% if opts.remarks %}<th rowspan="2" style="min-width:220px">Remarks</th>{% endif %}</tr>
+<tr>{% for c in cols %}<th>{{ c.label }}{% if c.max %}<br><small>({{ c.max|n }})</small>{% endif %}</th>{% endfor %}</tr>
+{% for s in L.stu %}<tr><td><b>{{ s.roll }}</b></td><td style="text-align:left">{{ s.name }}</td>
+{% for c in cols %}{% set k=(s.id,c.i) %}<td class="{{ 'ai' if k in aicell }}">{% if c.kind=='m' %}<input class="mk" name="v_{{ s.id }}_{{ c.i }}" value="{{ vals[k] }}" data-max="{{ c.max }}" oninput="chk(this)">{% else %}<input class="mk" name="v_{{ s.id }}_{{ c.i }}" value="{{ vals[k] }}" list="gr" oninput="this.value=this.value.toUpperCase()">{% endif %}</td>{% endfor %}
+{% if opts.remarks %}<td class="{{ 'ai' if (s.id,'r') in aicell }}"><input name="r_{{ s.id }}" value="{{ vals[(s.id,'r')] }}" style="min-width:210px"></td>{% endif %}</tr>{% endfor %}</table></div>
+<datalist id="gr"><option>A+</option><option>A</option><option>B</option><option>C</option><option>D</option></datalist>
+<p><button class="alt">💾 Save marks</button> <span class="sub">Save ke baad result page khulega.</span></p></form>
+<script>function chk(e){const v=e.value.trim().toUpperCase(),m=parseFloat(e.dataset.max);const bad=v!==''&&v!=='AB'&&v!=='A'&&(isNaN(parseFloat(v))||parseFloat(v)>m||parseFloat(v)<0);e.classList.toggle('bad',bad)}
+document.querySelectorAll('.mk[data-max]').forEach(chk)</script>
+{% endblock %}

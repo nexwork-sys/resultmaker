@@ -1,0 +1,15 @@
+{% extends 'base.html' %}{% block title %}Results{% endblock %}{% block body %}
+<div class="box"><h2>🏅 Results</h2>
+{% if not cl %}<div class="err">Pehle School Setup me class banao.</div>{% else %}
+<form method="get" class="row"><div style="max-width:200px"><label>Class</label><select name="class" onchange="this.form.submit()">{% for k in cl %}<option {{ 'selected' if k==cls }}>{{ k }}</option>{% endfor %}</select></div>
+<div><label>Exam</label><input name="exam" value="{{ exam }}" list="ex"><datalist id="ex">{% for e in exams %}<option value="{{ e }}">{% endfor %}</datalist></div><div style="flex:0"><button>Show</button></div></form>{% endif %}</div>
+{% if cls %}<div class="box">
+<a class="btn alt" href="{{ url_for('result_class', **{'class': cls, 'exam': exam, 'dl': 1}) }}">⬇ Poori class ke result (PDF)</a>
+<a class="btn gh" target="_blank" href="{{ url_for('result_class', **{'class': cls, 'exam': exam}) }}">👁 PDF dekho</a>
+<a class="btn gh" href="{{ url_for('result_summary', **{'class': cls, 'exam': exam}) }}">⬇ Class summary (Excel)</a>
+<a class="btn or" href="{{ url_for('marks', **{'class': cls, 'exam': exam}) }}">📝 Marks bharo / update</a>
+<div class="scroll" style="margin-top:12px"><table class="t"><tr><th>Roll</th><th>Naam</th><th>Total</th><th>%</th><th>Grade</th>{% if opts.rank %}<th>Rank</th>{% endif %}<th>Result</th><th>PDF</th></tr>
+{% for d in res %}{% set s=d.student %}<tr><td>{{ s.roll }}</td><td>{{ s.name }}</td><td>{{ d.total|n }}/{{ d.max|n }}</td><td>{{ d.percent }}</td><td><b>{{ d.grade }}</b></td>{% if opts.rank %}<td>{{ d.rank or '-' }}</td>{% endif %}
+<td><span class="pill {{ {'PASS':'pass','FAIL':'fail'}.get(d.result,'pend') }}">{{ d.result }}</span></td>
+<td style="white-space:nowrap"><a class="btn sm gh" target="_blank" href="{{ url_for('result_one', sid=s.id, exam=exam) }}">View</a> <a class="btn sm" href="{{ url_for('result_one', sid=s.id, exam=exam, dl=1) }}">⬇ Download</a></td></tr>{% endfor %}</table></div>
+{% if not res %}<p class="sub">Is class me abhi students nahi hain.</p>{% endif %}</div>{% endif %}{% endblock %}

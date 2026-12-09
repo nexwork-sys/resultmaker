@@ -1,0 +1,48 @@
+{% extends 'base.html' %}{% block title %}Format check{% endblock %}{% block body %}
+<div class="box" style="border-color:#f59e0b;background:#fffbeb"><h2>🤖 AI ne result ke format se ye padha</h2>
+<p class="sub">Neeche sab kuch check karo — galti ho to seedha badlo — phir <b>Save</b> dabao. Kuch save nahi hua jab tak Save na dabao. <a href="{{ url_for('setup') }}">← Wapas</a></p>
+<div style="display:flex;gap:8px;flex-wrap:wrap">{% for im in images %}<a target="_blank" href="{{ url_for('scan_img', name=im) }}"><img src="{{ url_for('scan_img', name=im) }}" style="height:140px;border:1px solid #ddd;border-radius:6px"></a>{% endfor %}</div></div>
+
+<form method="post" action="{{ url_for('setup_apply') }}" class="box" id="setupform"><input type="hidden" name="a" value="x"><input type="hidden" name="draft" value="{{ did }}">
+<h3>School</h3>
+<div class="row"><div><label>School ka naam</label><input name="school_name" value="{{ f.school_name }}" required></div><div><label>Address</label><input name="address" value="{{ f.address }}"></div>
+<div><label>Exam ka naam</label><input name="exam" value="{{ f.exam or S('exam') }}"></div></div>
+{% if f.logo %}<div class="row" style="margin-top:8px;align-items:center"><div style="flex:0"><img class="logo-prev" src="{{ url_for('scan_img', name=f.logo) }}"></div>
+<div><label style="font-weight:400"><input type="checkbox" name="use_logo" checked> Ye logo lagao (format se kata gaya)</label></div></div>{% endif %}
+
+<h3 style="margin-top:18px">Marks ke columns</h3>
+<div class="row"><div><label>Marks columns (comma se alag)</label><input name="components" id="comps" value="{{ comps|join(',') }}" required></div>
+<div><label>Co-scholastic areas (grade wale)</label><input name="coareas" value="{{ f.coareas|join(',') }}"></div></div>
+
+<h3 style="margin-top:18px">Subjects aur max marks <span class="sub">(khali / 0 = ye column us subject me nahi)</span></h3>
+<div class="scroll"><table class="t" id="subt"></table></div>
+<button type="button" class="gh sm" style="margin-top:8px" onclick="addRow()">+ Subject row</button>
+
+<h3 style="margin-top:18px">Kin classes me lagana hai?{% if f['class'] %} <span class="sub">(card par class: {{ f['class'] }})</span>{% endif %}</h3>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="sm gh" onclick="pick('all')">Sab (Nursery–12)</button><button type="button" class="sm gh" onclick="pick('pre')">Nursery–UKG</button>
+<button type="button" class="sm gh" onclick="pick('1-5')">1–5</button><button type="button" class="sm gh" onclick="pick('6-8')">6–8</button><button type="button" class="sm gh" onclick="pick('9-12')">9–12</button><button type="button" class="sm gh" onclick="pick('none')">Clear</button></div>
+<div class="chips">{% for c in all_classes %}<label><input type="checkbox" name="classes" value="{{ c }}" data-c="{{ c }}" {{ 'checked' if c in picked }}><span>{{ 'Class '~c if c.isdigit() else c }}</span></label>{% endfor %}</div>
+<label>Sections (optional) — jaise A,B</label><input name="sections" placeholder="khali chhodo to bina section">
+
+<h3 style="margin-top:18px">Student ki details (card par jo hain)</h3><p class="sub">Roll No aur Name hamesha rahenge.</p>
+<div class="chips">{% for fl in optional_fields %}<label><input type="checkbox" name="fields" value="{{ fl[0] }}" {{ 'checked' if fl[0] in cur_fields }}><span>{{ fl[1] }}</span></label>{% endfor %}</div>
+<label style="font-weight:400"><input type="checkbox" name="show_rank" {{ 'checked' if f.show_rank }}> Rank dikhao</label>
+<label style="font-weight:400"><input type="checkbox" name="show_remarks" {{ 'checked' if f.show_remarks }}> Remarks</label>
+
+<h3 style="margin-top:18px">Result card ka design</h3>
+{% for k,t in themes.items() %}<p style="margin:6px 0"><label style="display:inline;font-weight:600"><input type="radio" name="t" value="{{ k }}" {{ 'checked' if k==cur_tpl }}> {{ t.label }}</label> &nbsp;<a target="_blank" href="{{ url_for('preview', tpl=k) }}">preview ↗</a></p>{% endfor %}
+<p style="margin-top:16px"><button class="alt">✅ Sab save karo</button></p></form>
+<script>
+let comps=[],rows={{ rows|tojson }};
+function cList(){return document.getElementById('comps').value.split(',').map(s=>s.replace(/[|\[\]<>"]/g,'').trim()).filter((v,i,a)=>v&&a.indexOf(v)===i)}
+function esc(s){return String(s==null?'':s).replace(/"/g,'&quot;')}
+function render(){comps=cList();const t=document.getElementById('subt');
+ let h='<tr><th>Subject</th>'+comps.map(c=>'<th>'+esc(c)+' (max)</th>').join('')+'</tr>';
+ rows.forEach((r,i)=>{h+='<tr><td><input name="sn['+i+']" value="'+esc(r.n)+'" oninput="rows['+i+'].n=this.value"></td>'+
+  comps.map((c,j)=>'<td><input type="number" min="0" step="any" style="width:110px" name="mx['+i+']['+j+']" value="'+esc((r.m||{})[c])+'" oninput="rows['+i+'].m=rows['+i+'].m||{};rows['+i+'].m[\''+c.replace(/'/g,"\\'")+'\']=this.value"></td>').join('')+'</tr>'});
+ t.innerHTML=h}
+function addRow(){rows.push({n:'',m:{}});render()}
+document.getElementById('comps').addEventListener('change',render);render();
+function pick(g){document.querySelectorAll('[data-c]').forEach(e=>{const n=parseInt(e.dataset.c);let on=false;
+ if(g==='all')on=true;else if(g==='pre')on=isNaN(n);else if(g!=='none'){const[a,b]=g.split('-').map(Number);on=!isNaN(n)&&n>=a&&n<=b}e.checked=on})}
+</script>{% endblock %}
