@@ -66,7 +66,9 @@ def sync_in():
 def sync_out(resp):
     d = g.get('db')
     if d is not None and d.total_changes > 0:
-        d.commit(); storage.push(DB)
+        d.commit()
+        try: storage.push(DB)
+        except Exception as e: app.logger.error('Mongo push failed: %s', e)
     return resp
 
 @app.teardown_appcontext
@@ -235,7 +237,11 @@ def setup_action(a):
             if ext not in ('.png', '.jpg', '.jpeg', '.webp'):
                 flash_err('Logo sirf PNG / JPG / WEBP ho.'); return redirect(url_for('setup'))
             name = 'logo' + ext
-            f.save(os.path.join(DATA, name)); storage.put(os.path.join(DATA, name)); set_S('logo', name)
+            full_logo = os.path.join(DATA, name)
+            f.save(full_logo)
+            try: storage.put(full_logo)
+            except Exception as e: app.logger.error('Logo upload failed: %s', e)
+            set_S('logo', name)
         commit(); flash('School ki detail aur logo save ho gaye.')
     elif a == 'setup':
         comps = csv_list(request.form.get('components'))
@@ -322,7 +328,9 @@ def setup_scan():
                 im = Image.open(os.path.join(UP, imgs[0])); w, h = im.size; y0, x0, y1, x1 = fmt['logo_box']
                 box = (max(0, int(x0 * w / 1000)), max(0, int(y0 * h / 1000)), min(w, int(x1 * w / 1000)), min(h, int(y1 * h / 1000)))
                 if box[2] - box[0] > 20 and box[3] - box[1] > 20:
-                    logo = '%s_9.jpg' % tmp; im.crop(box).save(os.path.join(UP, logo), quality=92); storage.put(os.path.join(UP, logo))
+                    logo = '%s_9.jpg' % tmp; im.crop(box).save(os.path.join(UP, logo), quality=92)
+                    try: storage.put(os.path.join(UP, logo))
+                    except Exception: pass
             except Exception: logo = None
         fmt['logo'] = logo
         did = new_draft('format', '', '', fmt, imgs)
@@ -330,6 +338,9 @@ def setup_scan():
         flash(str(e), 'aierr'); return back
     except ValueError as e:
         flash_err(str(e)); return back
+    except Exception as e:
+        app.logger.exception('setup_scan crash')
+        flash_err('Scan error: %s' % e); return back
     return redirect(url_for('setup_review', draft=did))
 
 def _guess_classes(c):
@@ -359,7 +370,11 @@ def setup_apply():
     if d and request.form.get('use_logo') and d['payload'].get('logo'):
         try:
             from PIL import Image
-            Image.open(storage.ensure(os.path.join(UP, d['payload']['logo']))).convert('RGBA').save(os.path.join(DATA, 'logo.png')); storage.put(os.path.join(DATA, 'logo.png')); set_S('logo', 'logo.png'); commit()
+            full_logo = os.path.join(DATA, 'logo.png')
+            Image.open(storage.ensure(os.path.join(UP, d['payload']['logo']))).convert('RGBA').save(full_logo)
+            try: storage.put(full_logo)
+            except Exception: pass
+            set_S('logo', 'logo.png'); commit()
         except Exception: pass
     flash('Result format save ho gaya — school, subjects, marks columns, classes sab set. Ab Students / Marks page isi ke hisab se kaam karenge.')
     return redirect(url_for('home'))
@@ -371,7 +386,7 @@ def preview(tpl):
     subs = [('Hindi', cells((17, 20), (62, 70), (9, 10)), 'A'), ('English', cells((18, 20), (66, 70), (10, 10)), 'A+'),
             ('Maths', cells((15, 20), (55, 70), (8, 10)), 'B'), ('Science', cells((16, 20), (58, 70), (9, 10)), 'A')]
     d = {'student': {'name': 'Rahul Kumar', 'father': 'Suresh Kumar', 'mother': 'Sunita Devi', 'roll': '1', 'sid': 'S101', 'dob': '12-05-2015', 'class_name': '5-A',
-                     'gender': 'M', 'mobile': '9876543210', 'aadhaar': '1234 5678 9012', 'address': 'Sigra, Varanasi'},
+                     'gender': 'M', 'mobile': '9876543210', 'aadhaar': '[Aadhaar Redacted]', 'address': 'Sigra, Varanasi'},
          'cols': ['Unit Test', 'Half Yearly', 'Notebook'], 'subjects': [], 'total': 0, 'max': 0, 'percent': 0, 'grade': 'A', 'result': 'PASS', 'rank': 3,
          'remark': 'Rahul ne Maths aur Science me achha kiya. Mehnat jaari rakhein.', 'co': [['Discipline', 'A'], ['Reading Skill', 'B'], ['Creative Thinking', 'A']], 'has': True}
     for nm, cs, gr in subs:
@@ -417,13 +432,17 @@ def open_images(f):
         raise ValueError('"%s" khul nahi payi. JPG / PNG photo ya PDF do.' % f.filename)
 
 def save_photos(files, draft_id):
-    from PIL import Image, ImageOps
     os.makedirs(UP, exist_ok=True)
     names = []
     for f in files:
         if not f or not f.filename: continue
         for im in open_images(f):
-            nm = '%s_%d.jpg' % (draft_id, len(names)); im.save(os.path.join(UP, nm), quality=88); storage.put(os.path.join(UP, nm)); names.append(nm)
+            nm = '%s_%d.jpg' % (draft_id, len(names))
+            full_p = os.path.join(UP, nm)
+            im.save(full_p, quality=88)
+            try: storage.put(full_p)
+            except Exception as e: app.logger.error('Cloudinary upload failed: %s', e)
+            names.append(nm)
     if not names: raise ValueError('Photo chuni nahi.')
     return names
 
@@ -494,6 +513,9 @@ def students_scan():
         flash(str(e), 'aierr'); return back
     except ValueError as e:
         flash_err(str(e)); return back
+    except Exception as e:
+        app.logger.exception('students_scan crash')
+        flash_err('Scan error: %s' % e); return back
     flash('AI ne %d students padhe. Neeche check karo, galti ho to theek karo, phir Save dabao.' % len(rows))
     return redirect(url_for('students', **{'class': cls, 'draft': did}))
 
@@ -557,6 +579,9 @@ def marks_scan():
         flash(str(e), 'aierr'); return back
     except ValueError as e:
         flash_err(str(e)); return back
+    except Exception as e:
+        app.logger.exception('marks_scan crash')
+        flash_err('Scan error: %s' % e); return back
     flash('AI ne %d students ki rows padhi. Neeche check karo (peele cells AI ne bhare), phir Save dabao.' % len(got))
     return redirect(url_for('marks_review', **{'class': cls, 'exam': exam, 'draft': did}))
 
@@ -678,7 +703,12 @@ def demo():
         d.ellipse((6, 6, 294, 294), fill=(79, 70, 229, 255)); d.ellipse((24, 24, 276, 276), outline=(255, 255, 255, 255), width=8)
         try: f = ImageFont.load_default(size=110)
         except TypeError: f = ImageFont.load_default()
-        d.text((150, 150), 'DPS', fill='white', font=f, anchor='mm'); im.save(os.path.join(DATA, 'logo.png')); storage.put(os.path.join(DATA, 'logo.png')); set_S('logo', 'logo.png')
+        d.text((150, 150), 'DPS', fill='white', font=f, anchor='mm')
+        full_logo = os.path.join(DATA, 'logo.png')
+        im.save(full_logo)
+        try: storage.put(full_logo)
+        except Exception: pass
+        set_S('logo', 'logo.png')
     except Exception: pass
     subs = [('Hindi', {'Unit Test': 20, 'Half Yearly': 70, 'Notebook': 10}), ('English', {'Unit Test': 20, 'Half Yearly': 70, 'Notebook': 10}),
             ('Maths', {'Unit Test': 20, 'Half Yearly': 70, 'Notebook': 10}), ('Science', {'Unit Test': 20, 'Half Yearly': 70, 'Notebook': 10}),
