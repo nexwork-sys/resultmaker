@@ -1,0 +1,16 @@
+def save_photos(files, draft_id):
+    os.makedirs(UP, exist_ok=True)
+    names = []
+    for f in files:
+        if not f or not f.filename: continue
+        for im in open_images(f):
+            nm = '%s_%d.jpg' % (draft_id, len(names))
+            full_p = os.path.join(UP, nm)
+            im.save(full_p, quality=88)
+            try:
+                storage.put(full_p)
+            except Exception as e:
+                app.logger.error('Cloudinary upload failed: %s', e)
+            names.append(nm)
+    if not names: raise ValueError('Photo chuni nahi.')
+    return names

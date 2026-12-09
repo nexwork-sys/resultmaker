@@ -4,6 +4,7 @@ Mapping (JSON, sab positions page ke fraction me 0..1, y upar se neeche):
 {
   "size": 11, "bold": false, "color": "#111111",
   "items":  { "name": {"x":.3,"y":.2, "s":12, "a":"left|center|right", "w":.4}, ... },   # w = wrap width (fraction), s/a/w optional
+  "masks":  [ {"x0":.1,"y0":.2,"x1":.3,"y1":.25}, ... ],   # purane (bhare hue) card ka data dhakne ke dabbe
   "tables": { "marks": {"y0":.4, "dy":.03, "s":10, "cols": {"subject":{"x":.1,"a":"left"}, "c:Unit Test":{"x":.4,"a":"center"}, "total":{...}, "grade":{...}}},
               "co":    {"y0":.8, "dy":.03, "cols": {"area":{"x":.1}, "grade":{"x":.4}}} }
 }
@@ -31,8 +32,19 @@ WRAP_DEFAULT = {'remark': .5, 'address': .5}
 CO_COLS = [('area', 'Area ka naam'), ('grade', 'Grade')]
 
 
+def field_catalog(components):
+    """Fixed fields + har marks column ke 'TOTAL' row wale fields (sab subjects ka jod)."""
+    extra = []
+    for c in components:
+        extra += [('xt:' + c, c + ' - TOTAL row: kul max marks', '200'), ('ct:' + c, c + ' - TOTAL row: mile hue marks', '156')]
+    return FIELD_CATALOG[:-1] + extra + FIELD_CATALOG[-1:]
+
+
 def marks_cols(components):
-    return [('subject', 'Subject ka naam')] + [('c:' + c, c) for c in components] + [('total', 'Subject Total'), ('smax', 'Subject ke kul marks'), ('grade', 'Subject Grade')]
+    cols = [('subject', 'Subject ka naam')]
+    for c in components:
+        cols += [('c:' + c, c + ' - Marks Obtained'), ('x:' + c, c + ' - Max Marks')]
+    return cols + [('total', 'Subject Total'), ('smax', 'Subject ke kul marks'), ('grade', 'Subject Grade')]
 
 
 def page_size(iw, ih):
@@ -55,6 +67,9 @@ def values_for(school, d, exam):
     v.update({'class': st.get('class_name', ''), 'exam': exam, 'school_name': school.get('name', ''), 'school_address': school.get('address', ''),
               'total': _n(d['total']), 'max': _n(d['max']), 'percent': _n(d['percent']) + '%', 'grade': d['grade'],
               'rank': str(d['rank'] or '-'), 'result': d['result'], 'remark': d.get('remark', ''), 'date': datetime.date.today().strftime('%d-%m-%Y')})
+    for j, comp in enumerate(d.get('cols', [])):      # TOTAL row: us column ke sab subjects ka jod
+        cs = [sb['cells'][j] for sb in d['subjects'] if j < len(sb['cells']) and not sb['cells'][j].get('na')]
+        v['xt:' + comp] = _n(sum(x['max'] for x in cs)); v['ct:' + comp] = _n(sum((x['marks'] or 0) for x in cs if not x.get('absent')))
     return v
 
 
@@ -67,6 +82,19 @@ def _cell(c):
 def _hex(h):
     try: return colors.HexColor(h)
     except Exception: return colors.HexColor('#111111')
+
+
+def _mask_rects(img_path, masks, iw, ih):
+    """Har mask ke neeche ka sabse jyada rang (card ka background) nikalo, taaki dhakna dikhe nahi."""
+    from PIL import Image as PI
+    im = PI.open(img_path).convert('RGB'); out = []
+    for mk in masks:
+        x0, y0, x1, y1 = mk['x0'], mk['y0'], mk['x1'], mk['y1']
+        crop = im.crop((int(x0 * iw), int(y0 * ih), max(int(x0 * iw) + 1, int(x1 * iw)), max(int(y0 * ih) + 1, int(y1 * ih))))
+        small = crop.resize((min(crop.width, 30), min(crop.height, 30)), PI.NEAREST)
+        cnt, col = max(small.getcolors(1000) or [(1, (255, 255, 255))])
+        out.append(((x0, y0, x1, y1), tuple(v / 255 for v in col)))
+    return out
 
 
 def build_template_pdf(school, results, exam, img_path, mapping):
@@ -84,6 +112,7 @@ def build_template_pdf(school, results, exam, img_path, mapping):
     font = 'Helvetica-Bold' if m.get('bold') else 'Helvetica'
     ink = _hex(m.get('color') or '#111111')
     items, tables = m.get('items') or {}, m.get('tables') or {}
+    masks = _mask_rects(img_path, m.get('masks') or [], iw, ih)
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=(W, H))
     c.setTitle('Result'); c.setAuthor(school.get('name', ''))
@@ -105,6 +134,8 @@ def build_template_pdf(school, results, exam, img_path, mapping):
 
     for idx, d in enumerate(results):
         c.drawImage(bg, 0, 0, W, H)
+        for (x0, y0, x1, y1), rgb in masks:      # bhare hue card ka purana data dhako (card ke apne rang se)
+            c.setFillColorRGB(*rgb); c.rect(x0 * W, H - y1 * H, (x1 - x0) * W, (y1 - y0) * H, stroke=0, fill=1)
         c.setFillColor(ink)
         val = values_for(school, d, exam)
         for key, it in items.items():
@@ -117,7 +148,8 @@ def build_template_pdf(school, results, exam, img_path, mapping):
             if not text: continue
             size, al = float(it.get('s') or gsize), it.get('a') or 'left'
             wf = it.get('w') or WRAP_DEFAULT.get(key)
-            if wf and key in WRAP_DEFAULT: wrapped(text, it['x'], it['y'], size, al, float(wf))
+            if wf and it.get('nw'): put(text, it['x'], it['y'], size, al, maxw=float(wf) * W)
+            elif wf and key in WRAP_DEFAULT: wrapped(text, it['x'], it['y'], size, al, float(wf))
             else: put(text, it['x'], it['y'], size, al, maxw=(W - it['x'] * W - 12) if al == 'left' else None)
         # ---- marks table
         t = tables.get('marks')
@@ -131,6 +163,9 @@ def build_template_pdf(school, results, exam, img_path, mapping):
                     if key == 'subject': tx = s['name']
                     elif key.startswith('c:'):
                         j = comp_idx.get(key[2:]); tx = _cell(s['cells'][j]) if j is not None else ''
+                    elif key.startswith('x:'):
+                        j = comp_idx.get(key[2:]); cj = s['cells'][j] if j is not None else None
+                        tx = _n(cj['max']) if cj and not cj.get('na') else ''
                     elif key == 'total': tx = _n(s['total'])
                     elif key == 'smax': tx = _n(s['max'])
                     elif key == 'grade': tx = s['grade']
@@ -159,7 +194,7 @@ def clean_mapping(raw, allowed_items, allowed_cols):
         except (TypeError, ValueError): return d
         return min(max(x, lo), hi)
     out = {'size': f(raw.get('size'), 5, 40, 11), 'bold': bool(raw.get('bold')), 'color': raw.get('color') if isinstance(raw.get('color'), str) and len(raw['color']) == 7 and raw['color'][0] == '#' else '#111111',
-           'items': {}, 'tables': {}}
+           'items': {}, 'tables': {}, 'masks': []}
     for k, it in (raw.get('items') or {}).items():
         if k not in allowed_items or not isinstance(it, dict): continue
         x, y = f(it.get('x')), f(it.get('y'))
@@ -168,7 +203,13 @@ def clean_mapping(raw, allowed_items, allowed_cols):
         if f(it.get('s'), 5, 40): o['s'] = f(it.get('s'), 5, 40)
         if it.get('a') in ('left', 'center', 'right'): o['a'] = it['a']
         if f(it.get('w'), .02, 1): o['w'] = round(f(it.get('w'), .02, 1), 4)
+        if it.get('nw'): o['nw'] = 1
         out['items'][k] = o
+    for mk in (raw.get('masks') or [])[:600]:
+        if not isinstance(mk, dict): continue
+        x0, y0, x1, y1 = (f(mk.get(k)) for k in ('x0', 'y0', 'x1', 'y1'))
+        if None in (x0, y0, x1, y1) or x1 - x0 < .002 or y1 - y0 < .002: continue
+        out['masks'].append({'x0': round(x0, 5), 'y0': round(y0, 5), 'x1': round(x1, 5), 'y1': round(y1, 5)})
     for tn, cols_allowed in allowed_cols.items():
         t = (raw.get('tables') or {}).get(tn)
         if not isinstance(t, dict): continue
@@ -183,3 +224,50 @@ def clean_mapping(raw, allowed_items, allowed_cols):
             o['cols'][k] = oc
         if o['cols']: out['tables'][tn] = o
     return out
+
+
+def _box(b):
+    """AI ka box [ymin,xmin,ymax,xmax] (0-1000) -> (y0,x0,y1,x1) fraction."""
+    try:
+        v = [min(max(float(x) / 1000, 0.0), 1.0) for x in b]
+    except (TypeError, ValueError): return None
+    if len(v) != 4 or v[2] <= v[0] or v[3] <= v[1]: return None
+    return v
+
+
+def layout_to_mapping(j, ph, allowed_items, marks_keys, co_keys):
+    """AI ke padhe layout (j) se mapping banao. filled=True ho to purana data dhakne ke masks bhi."""
+    filled = bool(j.get('filled'))
+    items, masks, tables = {}, [], {}
+    for k, b in (j.get('fields') or {}).items():
+        bx = _box(b)
+        if k not in allowed_items or k == 'logo' or not bx: continue
+        y0, x0, y1, x1 = bx
+        it = {'x': round(x0 + .003, 5), 'y': round((y0 + y1) / 2, 5)}
+        if k in WRAP_DEFAULT:
+            it['w'] = round(max(.12, x1 - x0), 4); it['y'] = round(y0 + min(.012, (y1 - y0) / 2), 5)
+            if (y1 - y0) * ph < 20: it['y'] = round((y0 + y1) / 2, 5); it['nw'] = 1      # ek line ki jagah: wrap nahi, fit
+        items[k] = it
+        if filled: masks.append({'x0': x0 - .003, 'y0': y0, 'x1': x1 + .003, 'y1': y1})
+    dys = []
+    for tn, keys, tag in (('marks', marks_keys, 'marks_table'), ('co', co_keys, 'co_table')):
+        t = j.get(tag)
+        if not isinstance(t, dict): continue
+        try: y0c, rh, n = float(t['first_row_center_y']) / 1000, float(t['row_height']) / 1000, int(t.get('filled_rows') or 0)
+        except (KeyError, TypeError, ValueError): continue
+        if rh <= .004: continue
+        cols = {}
+        for key, b in (t.get('columns') or {}).items():
+            bx = _box(b)
+            if key not in keys or not bx: continue
+            _, x0, _, x1 = bx
+            left = key in ('subject', 'area')
+            cols[key] = {'x': round(x0 + .004 if left else (x0 + x1) / 2, 5), 'a': 'left' if left else 'center'}
+            if filled:
+                for r in range(min(n, 40)):
+                    cy = y0c + r * rh
+                    masks.append({'x0': x0 + .002, 'y0': cy - rh * .36, 'x1': x1 - .002, 'y1': cy + rh * .36})
+        if cols:
+            tables[tn] = {'y0': round(y0c, 5), 'dy': round(rh, 5), 'cols': cols}; dys.append(rh)
+    size = min(12, max(7, (sum(dys) / len(dys)) * ph * .5)) if dys else 10
+    return {'size': round(size, 1), 'items': items, 'tables': tables, 'masks': masks, 'filled': filled}

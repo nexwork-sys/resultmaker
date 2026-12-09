@@ -1,11 +1,11 @@
 {% extends 'base.html' %}{% block title %}Setup{% endblock %}{% block body %}
-<div class="box"><h2>⚙️ School Setup (Admin)</h2><p class="sub">Bas apne school ke <b>result ka format</b> do — school ka naam, logo, subjects, marks columns, student details sab usi se padh ke save ho jayega.</p></div>
+<div class="box"><h2>⚙️ School Setup (Admin)</h2><p class="sub">Bas apne school ke <b>result ka format</b> do — school ka naam, logo, subjects, marks columns, student details aur card ka design sab usi se padh ke save ho jayega.</p></div>
 <div class="box" style="border-color:#4f46e5"><h3>📄 Result ka format upload karo</h3>
-<p class="sub">Apne school ke result card / report card ki <b>photo ya PDF</b> (khali ho ya bhara hua, dono chalenge). Poora card seedha aur saaf dikhna chahiye.</p>
+<p class="sub">Apne school ke result card / report card ki <b>photo ya PDF</b> (khali ho ya bhara hua, dono chalenge). Poora card seedha aur saaf dikhna chahiye — usi design aur rang me result banega.</p>
 {% if ai_on %}<form method="post" action="{{ url_for('setup_scan') }}" enctype="multipart/form-data" onsubmit="this.querySelector('button').textContent='⏳ AI format padh raha hai... (10-40 sec)';this.querySelector('button').disabled=true">
 <input type="file" name="format" accept="image/*,.pdf" multiple required><button class="alt">🤖 Format padho aur set karo</button></form>
 {% else %}<div class="err">Gemini key set nahi hai. App folder me <code>.env</code> file banao: <code>GEMINI_API_KEY=apni_key</code> (README dekho). Tab tak neeche "haath se set karo" use karo.</div>{% endif %}</div>
-{% if setups %}<div class="box"><h3>✅ Abhi ka setup</h3><p class="sub"><b>{{ S('school_name') }}</b> · Exam: {{ S('exam') }} · Marks columns: {{ S('components').replace(',', ', ') }} · {{ setups|length }} class</p></div>{% endif %}
+{% if setups %}<div class="box"><h3>✅ Abhi ka setup</h3><p class="sub"><b>{{ S('school_name') }}</b> · Exam: {{ S('exam') }} · Marks columns: {{ S('components').replace(',', ', ') }} · {{ setups|length }} class · <a target="_blank" href="{{ url_for('preview', tpl='auto') }}">Result card preview ↗</a></p></div>{% endif %}
 <details class="box" {{ 'open' if edit }}><summary style="cursor:pointer;font-weight:700">✍️ Ya haath se set karo (format upload na ho to)</summary>
 <form method="post" enctype="multipart/form-data" class="box"><input type="hidden" name="a" value="school">
 <h3>A. School ki detail aur Logo</h3>
@@ -39,13 +39,11 @@
 <td style="white-space:nowrap"><a class="btn sm gh" href="{{ url_for('setup', edit=s.name) }}">Edit</a>
 <form method="post" style="display:inline" onsubmit="return confirm('Class, students aur marks sab hat jayenge. Pakka?')"><input type="hidden" name="a" value="delclass"><input type="hidden" name="name" value="{{ s.name }}"><button class="sm del">X</button></form></td></tr>{% endfor %}</table></div></div>{% endif %}
 
-<div class="box"><h3>E. Result ka Format</h3><p class="sub">Yahan jo chunoge, <b>wahi</b> Students page, Student Form (PDF), AI photo-scan, Marks Sheet (PDF) aur result card me aayega. Pehle format chuno, phir Save.</p>
+<div class="box"><h3>E. Result ka Format</h3><p class="sub">Result card ka design aapke upload kiye format ke hisab se apne aap set hota hai. Yahan student ki details, rank aur remarks chuno.</p>
 <form method="post"><input type="hidden" name="a" value="template">
-<h4 style="margin:10px 0 4px">1. Result card ka design</h4>
-{% for k,t in themes.items() %}<p style="margin:6px 0"><label style="display:inline;font-weight:600"><input type="radio" name="t" value="{{ k }}" {{ 'checked' if k==cur_tpl }}> {{ t.label }}</label> &nbsp;<a target="_blank" href="{{ url_for('preview', tpl=k) }}">preview ↗</a></p>{% endfor %}
-<h4 style="margin:14px 0 4px">2. Student ki kaun si details chahiye?</h4><p class="sub">Roll No aur Student Name hamesha rahenge. Baaki jo tick karoge wo Students page, form aur result card me aa jayengi.</p>
+<h4 style="margin:10px 0 4px">1. Student ki kaun si details chahiye?</h4><p class="sub">Roll No aur Student Name hamesha rahenge. Baaki jo tick karoge wo Students page, form aur result card me aa jayengi.</p>
 <div class="chips">{% for f in optional_fields %}<label><input type="checkbox" name="fields" value="{{ f[0] }}" {{ 'checked' if f[0] in cur_fields }}><span>{{ f[1] }}</span></label>{% endfor %}</div>
-<h4 style="margin:14px 0 4px">3. Result card / marks sheet me</h4>
+<h4 style="margin:14px 0 4px">2. Result card / marks sheet me</h4>
 <label style="font-weight:400"><input type="checkbox" name="show_rank" {{ 'checked' if opts.rank }}> Rank dikhao</label>
 <label style="font-weight:400"><input type="checkbox" name="show_remarks" {{ 'checked' if opts.remarks }}> Remarks (teacher ki tippani) — marks sheet me column aur result me box</label>
 <p class="sub">Marks ke columns aur subjects upar B–D me set hote hain; co-scholastic areas ka grade bhi wahin se.</p>

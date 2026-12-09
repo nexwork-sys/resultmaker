@@ -1,7 +1,7 @@
 """PDF result card generator (reportlab)."""
 import io, os
 from xml.sax.saxutils import escape
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, landscape
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, Image, PageBreak
 from reportlab.lib import colors
 from reportlab.lib.units import mm
@@ -16,12 +16,15 @@ THEMES = {
     'coaching': dict(label='Coaching (orange)', accent='#e65100', font='Helvetica', border='thick'),
 }
 
+def _get_theme(tpl):
+    return tpl if isinstance(tpl, dict) else THEMES.get(tpl, THEMES['modern'])
+
 def n(x):
     s = ('%.2f' % float(x)).rstrip('0').rstrip('.')
     return s or '0'
 
 def _fonts(t):
-    return ('Times-Roman', 'Times-Bold') if t['font'] == 'Times' else ('Helvetica', 'Helvetica-Bold')
+    return ('Times-Roman', 'Times-Bold') if t.get('font') == 'Times' else ('Helvetica', 'Helvetica-Bold')
 
 def _logo(path, box=20 * mm):
     if not path or not os.path.exists(path):
@@ -36,8 +39,8 @@ def _logo(path, box=20 * mm):
 
 def build_pdf(school, results, exam, tpl='modern', fields=None, opts=None):
     """school: dict(name,address,logo). results: list of result dicts. Returns PDF bytes."""
-    t = THEMES.get(tpl, THEMES['modern'])
-    acc = colors.HexColor(t['accent'])
+    t = _get_theme(tpl)
+    acc = colors.HexColor(t.get('accent', '#4f46e5'))
     reg, bold = _fonts(t)
     buf = io.BytesIO()
     fields = fields or [('roll', 'Roll No'), ('name', 'Student Name'), ('father', "Father's Name"), ('mother', "Mother's Name"), ('sid', 'Student ID / SR No'), ('dob', 'Date of Birth')]
@@ -46,9 +49,9 @@ def build_pdf(school, results, exam, tpl='modern', fields=None, opts=None):
     def border(c, d):
         c.saveState()
         c.setStrokeColor(acc)
-        if t['border'] == 'thick':
+        if t.get('border') == 'thick':
             c.setLineWidth(3); c.rect(8 * mm, 8 * mm, A4[0] - 16 * mm, A4[1] - 16 * mm)
-        elif t['border'] == 'double':
+        elif t.get('border') == 'double':
             c.setLineWidth(2.5); c.rect(8 * mm, 8 * mm, A4[0] - 16 * mm, A4[1] - 16 * mm)
             c.setLineWidth(0.8); c.rect(10 * mm, 10 * mm, A4[0] - 20 * mm, A4[1] - 20 * mm)
         c.restoreState()
@@ -59,7 +62,7 @@ def build_pdf(school, results, exam, tpl='modern', fields=None, opts=None):
     S = lambda **k: ParagraphStyle('x', fontName=k.pop('fontName', reg), **k)
     white = t.get('band', False)
     tc = colors.white if white else acc
-    name_txt = school['name'].upper() if t.get('upper') or True else school['name']
+    name_txt = school['name'].upper()
     story = []
     for idx, d in enumerate(results):
         if idx:
@@ -91,7 +94,6 @@ def build_pdf(school, results, exam, tpl='modern', fields=None, opts=None):
         def cell(k, v):
             if not k: return ''
             return Paragraph('<font color="#666666">%s</font><br/><b>%s</b>' % (escape(k), escape(v or '-')), S(fontSize=10, leading=13))
-        # result format ke hisab se: Name, Roll, Class, (chuni hui details...), Exam
         labels = {f[0]: f[1] for f in fields}
         order = ['name', 'roll'] + [f[0] for f in fields if f[0] not in ('name', 'roll')]
         cells = [cell(labels.get(k, k), st.get(k, '')) for k in order[:2]] + [cell('Class', st['class_name'])]
@@ -116,14 +118,13 @@ def build_pdf(school, results, exam, tpl='modern', fields=None, opts=None):
         sw, tw, gw = 42 * mm, 26 * mm, 17 * mm
         cw = [sw] + [(W - sw - tw - gw) / max(len(cols), 1)] * len(cols) + [tw, gw]
         mt = Table(rows, colWidths=cw, repeatRows=1)
-        n_rows = len(rows)
         style = [('FONTNAME', (0, 0), (-1, -1), reg), ('FONTSIZE', (0, 0), (-1, -1), 10), ('GRID', (0, 0), (-1, -1), 0.6, colors.HexColor('#555555')),
                  ('ALIGN', (1, 0), (-1, -1), 'CENTER'), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('TOPPADDING', (0, 0), (-1, -1), 5), ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
                  ('FONTNAME', (0, 0), (-1, 0), bold), ('FONTNAME', (0, -1), (-1, -1), bold), ('SPAN', (0, -1), (len(cols), -1)),
                  ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#f1f1f1'))]
         if t.get('rule'):
             style += [('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#eeeeee'))]
-        elif t['border'] == 'double':
+        elif t.get('border') == 'double':
             style += [('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#e8e8e8'))]
         else:
             style += [('BACKGROUND', (0, 0), (-1, 0), acc), ('TEXTCOLOR', (0, 0), (-1, 0), colors.white)]
@@ -152,9 +153,6 @@ def build_pdf(school, results, exam, tpl='modern', fields=None, opts=None):
             rm.setStyle(TableStyle([('BOX', (0, 0), (-1, -1), 0.8, colors.HexColor('#888888')), ('TOPPADDING', (0, 0), (-1, -1), 6), ('BOTTOMPADDING', (0, 0), (-1, -1), 6)]))
             story.append(rm)
         story.append(Spacer(1, 55))
-        sg = Table([['Class Teacher', 'Parent', 'Principal']], colWidths=[W / 3] * 3)
-        sg.setStyle(TableStyle([('LINEABOVE', (0, 0), (-1, 0), 0.7, colors.black), ('FONTNAME', (0, 0), (-1, -1), reg), ('ALIGN', (0, 0), (-1, -1), 'CENTER'), ('FONTSIZE', (0, 0), (-1, -1), 10)]))
-        # keep gaps between signature boxes
         sg = Table([['Class Teacher', '', 'Parent', '', 'Principal']], colWidths=[W * .26, W * .11, W * .26, W * .11, W * .26])
         sg.setStyle(TableStyle([('LINEABOVE', (0, 0), (0, 0), 0.7, colors.black), ('LINEABOVE', (2, 0), (2, 0), 0.7, colors.black), ('LINEABOVE', (4, 0), (4, 0), 0.7, colors.black),
                                 ('FONTNAME', (0, 0), (-1, -1), reg), ('ALIGN', (0, 0), (-1, -1), 'CENTER'), ('FONTSIZE', (0, 0), (-1, -1), 10)]))
@@ -164,15 +162,13 @@ def build_pdf(school, results, exam, tpl='modern', fields=None, opts=None):
 
 
 # ====================================================================== printable blank sheets
-from reportlab.lib.pagesizes import landscape
-
 def _page_border(t, ps):
-    acc = colors.HexColor(t['accent'])
+    acc = colors.HexColor(t.get('accent', '#4f46e5'))
     def border(c, d):
         c.saveState(); c.setStrokeColor(acc)
-        if t['border'] == 'thick':
+        if t.get('border') == 'thick':
             c.setLineWidth(3); c.rect(5 * mm, 5 * mm, ps[0] - 10 * mm, ps[1] - 10 * mm)
-        elif t['border'] == 'double':
+        elif t.get('border') == 'double':
             c.setLineWidth(2.5); c.rect(5 * mm, 5 * mm, ps[0] - 10 * mm, ps[1] - 10 * mm)
             c.setLineWidth(0.8); c.rect(7 * mm, 7 * mm, ps[0] - 14 * mm, ps[1] - 14 * mm)
         c.restoreState()
@@ -190,10 +186,9 @@ def _sheet_header(school, W, title, sub, reg, bold, accent='#4f46e5'):
     return t
 
 def build_students_sheet(school, cls, n_rows=40, fields=None, tpl='modern'):
-    """Blank student-details form - columns school ke result format (setup me chuni fields) ke hisab se. Print, haath se bharo, photo kheencho."""
-    t = THEMES.get(tpl, THEMES['modern']); reg, bold = _fonts(t)
+    """Blank student-details form - columns school ke result format (setup me chuni fields) ke hisab se."""
+    t = _get_theme(tpl); reg, bold = _fonts(t); acc = t.get('accent', '#4f46e5')
     fields = fields or [('roll', 'Roll No', '', 1.0), ('name', 'Student Name', '', 4.0)]
-    # app.py se (key,label,ai_label,weight) aata hai
     heads = {'roll': 'Roll\nNo', 'name': 'Student Name', 'sid': 'Student ID /\nSR No', 'dob': 'Date of Birth\n(DD-MM-YYYY)', 'gender': 'Gender\n(M / F)'}
     cols = [(f[0], heads.get(f[0], f[1]), f[3] if len(f) > 3 else 2.0) for f in fields]
     land = len(cols) > 6
@@ -210,7 +205,7 @@ def build_students_sheet(school, cls, n_rows=40, fields=None, tpl='modern'):
     story = []
     for p in range(pages):
         if p: story.append(PageBreak())
-        story.append(_sheet_header(school, W, 'STUDENT DETAILS FORM — Class %s' % cls, 'Teacher: ______________________     Page %d of %d' % (p + 1, pages), reg, bold, t['accent']))
+        story.append(_sheet_header(school, W, 'STUDENT DETAILS FORM — Class %s' % cls, 'Teacher: ______________________     Page %d of %d' % (p + 1, pages), reg, bold, acc))
         story.append(Spacer(1, 4))
         story.append(Paragraph('Saaf aur bade akshar (CAPITAL) me likhein. Ek row me ek student. Bharne ke baad poori sheet ki seedhi, roshni wali photo kheench kar upload karein.',
                                S(fontSize=8.5, leading=11, textColor=colors.HexColor('#555555'))))
@@ -218,7 +213,7 @@ def build_students_sheet(school, cls, n_rows=40, fields=None, tpl='modern'):
         rows = [[Paragraph('<b>%s</b>' % escape(c[1]).replace('\n', '<br/>'), S(fontName=bold, fontSize=8.5, leading=10, alignment=TA_CENTER, textColor=colors.white if t.get('band') else colors.black)) for c in cols]]
         rows += [[''] * len(cols) for _ in range(per)]
         tb = Table(rows, colWidths=cw, rowHeights=[11 * mm] + [rh] * per)
-        head_bg = colors.HexColor(t['accent']) if t.get('band') else colors.HexColor('#e5e7eb')
+        head_bg = colors.HexColor(acc) if t.get('band') else colors.HexColor('#e5e7eb')
         tb.setStyle(TableStyle([('GRID', (0, 0), (-1, -1), 0.8, colors.black), ('BACKGROUND', (0, 0), (-1, 0), head_bg), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE')]))
         story.append(tb)
     bd = _page_border(t, PS)
@@ -226,9 +221,8 @@ def build_students_sheet(school, cls, n_rows=40, fields=None, tpl='modern'):
     return buf.getvalue()
 
 def build_marks_sheet(school, cls, exam, students, groups, teacher='', tpl='modern'):
-    """Blank marks sheet (landscape A4). groups = [(group_name, [ {label, max, w?} ... ]), ...].
-    Bahut saare columns ho to alag-alag 'Part' me baant deta hai (har part me roll + naam repeat)."""
-    th = THEMES.get(tpl, THEMES['modern']); reg, bold = _fonts(th)
+    """Blank marks sheet (landscape A4)."""
+    th = _get_theme(tpl); reg, bold = _fonts(th); acc = th.get('accent', '#4f46e5')
     PS = landscape(A4)
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=PS, leftMargin=10 * mm, rightMargin=10 * mm, topMargin=9 * mm, bottomMargin=9 * mm, title='Marks Sheet')
@@ -246,7 +240,7 @@ def build_marks_sheet(school, cls, exam, students, groups, teacher='', tpl='mode
     for pi, ch in enumerate(chunks):
         if pi: story.append(PageBreak())
         story.append(_sheet_header(school, W, 'MARKS SHEET — Class %s — %s' % (cls, exam),
-                                   'Teacher: %s        Part %d of %d' % (teacher or '______________________', pi + 1, len(chunks)), reg, bold, th['accent']))
+                                   'Teacher: %s        Part %d of %d' % (teacher or '______________________', pi + 1, len(chunks)), reg, bold, acc))
         story.append(Spacer(1, 3))
         story.append(Paragraph('Marks saaf akshar me, box ke andar likhein. Absent ho to <b>AB</b> likhein. Co-scholastic me sirf grade (A+, A, B, C, D). Poori sheet ki seedhi photo lein.',
                                S(fontSize=8.5, leading=10, textColor=colors.HexColor('#555555'))))

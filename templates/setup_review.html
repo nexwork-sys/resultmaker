@@ -29,8 +29,8 @@
 <label style="font-weight:400"><input type="checkbox" name="show_rank" {{ 'checked' if f.show_rank }}> Rank dikhao</label>
 <label style="font-weight:400"><input type="checkbox" name="show_remarks" {{ 'checked' if f.show_remarks }}> Remarks</label>
 
-<h3 style="margin-top:18px">Result card ka design</h3>
-{% for k,t in themes.items() %}<p style="margin:6px 0"><label style="display:inline;font-weight:600"><input type="radio" name="t" value="{{ k }}" {{ 'checked' if k==cur_tpl }}> {{ t.label }}</label> &nbsp;<a target="_blank" href="{{ url_for('preview', tpl=k) }}">preview ↗</a></p>{% endfor %}
+<input type="hidden" name="design_json" value="{{ design|tojson|forceescape }}">
+<div class="ok" style="margin-top:16px">🎨 AI ne aapke upload kiye card ka design match kar liya hai (Rang: <span style="display:inline-block;width:12px;height:12px;background:{{ design.accent }};border-radius:3px;vertical-align:middle;border:1px solid #0003"></span> <code>{{ design.accent }}</code> · Font: {{ design.font }} · Border: {{ design.border }}).</div>
 <p style="margin-top:16px"><button class="alt">✅ Sab save karo</button></p></form>
 <script>
 let comps=[],rows={{ rows|tojson }};

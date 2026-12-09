@@ -140,12 +140,11 @@ def read_marks(images, cls, cols):
 
 
 def read_format(images, field_defs):
-    """School ke result card / report card (photo ya PDF) se poora format padhta hai.
-    field_defs: [(key, label), ...] — student ki optional details jo app support karta hai."""
+    """School ke result card / report card (photo ya PDF) se poora format aur visual design padhta hai."""
     fl = '\n'.join('  "%s": %s' % (k, l) for k, l in field_defs)
     prompt = (
         "Ye ek school ke Result Card / Progress Report / Marksheet ki photo hai (khali format ho sakta hai ya bhara hua). "
-        "Isse school ka poora result format nikalo. Jo likha/chhapa hai wahi padho, apni taraf se kuch mat banao.\n"
+        "Isse school ka poora result format AUR visual design nikalo. Jo likha/chhapa hai wahi padho, apni taraf se kuch mat banao.\n"
         "1. school_name, address (school ke header se), exam (jaise 'Half Yearly Exam 2026-27'; na dikhe to \"\"), class (jaise '5' ya 'UKG'; na dikhe to \"\").\n"
         "2. Marks table: components = marks ke columns ke naam left se right (jaise Unit Test, Half Yearly, Notebook, Theory, Practical). "
         "Agar sirf ek hi marks column ho to ek hi naam do (jaise 'Marks'). 'Total', 'Grade', 'Percentage', 'Rank', 'Subject' columns components nahi hain, unhe mat do.\n"
@@ -156,8 +155,15 @@ def read_format(images, field_defs):
         "(Student Name aur Roll No ko is list me mat daalo.)\n"
         "6. show_rank: card par Rank hai to true. show_remarks: Remarks/Teacher's remark hai to true.\n"
         "7. logo_box: school ke logo ka box [ymin, xmin, ymax, xmax] 0 se 1000 ke scale par (pehli photo me). Logo na ho to null.\n"
+        "8. design: card ka visual look nikalo:\n"
+        "   - accent: card ka main rang hex code me (jaise '#4f46e5', '#1a3c78', '#b91c1c', '#15803d', '#111111').\n"
+        "   - band: true agar school name ke peeche dark/coloured header box ya patti hai, false agar safed background par text hai.\n"
+        "   - border: 'double' agar page ke charo taraf double border line hai, 'thick' agar moti single border line hai, 'none' agar page border nahi hai.\n"
+        "   - rule: true agar header ke neeche ek horizontal line hai aur border 'none' hai, warna false.\n"
+        "   - font: 'Times' agar serif/formal font hai, 'Helvetica' agar clean sans-serif font hai.\n"
         'Sirf JSON do: {"school_name":"","address":"","exam":"","class":"","components":["Unit Test"],'
-        '"subjects":[{"name":"Hindi","max":{"Unit Test":20}}],"coareas":[],"student_fields":["father"],"show_rank":true,"show_remarks":true,"logo_box":null}'
+        '"subjects":[{"name":"Hindi","max":{"Unit Test":20}}],"coareas":[],"student_fields":["father"],"show_rank":true,"show_remarks":true,"logo_box":null,'
+        '"design":{"accent":"#4f46e5","band":true,"border":"none","rule":false,"font":"Helvetica"}}'
     ) % fl
     j = call(prompt, images)
     keys = {k for k, _ in field_defs}
@@ -183,6 +189,20 @@ def read_format(images, field_defs):
     else:
         try: box = [float(x) for x in box]
         except (TypeError, ValueError): box = None
+    des = j.get('design') if isinstance(j.get('design'), dict) else {}
+    accent = str(des.get('accent') or '#4f46e5').strip()
+    if not re.fullmatch(r'#[0-9a-fA-F]{6}', accent):
+        accent = '#4f46e5'
+    bdr = des.get('border') if des.get('border') in ('none', 'thick', 'double') else 'none'
+    fnt = 'Times' if des.get('font') == 'Times' else 'Helvetica'
+    design = {
+        'label': 'Auto-matched (%s, %s border)' % (accent, bdr),
+        'accent': accent,
+        'band': bool(des.get('band')),
+        'border': bdr,
+        'rule': bool(des.get('rule')),
+        'font': fnt,
+    }
     return {
         'school_name': str(j.get('school_name') or '').strip(), 'address': str(j.get('address') or '').strip(),
         'exam': str(j.get('exam') or '').strip(), 'class': str(j.get('class') or '').strip(),
@@ -190,4 +210,5 @@ def read_format(images, field_defs):
         'coareas': [str(x).strip() for x in (j.get('coareas') or []) if str(x).strip()],
         'fields': [k for k in (j.get('student_fields') or []) if k in keys],
         'show_rank': bool(j.get('show_rank')), 'show_remarks': bool(j.get('show_remarks')), 'logo_box': box,
+        'design': design,
     }

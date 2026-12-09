@@ -1,0 +1,137 @@
+{% extends 'base.html' %}{% block title %}Card me fields place karo{% endblock %}{% block body %}
+<style>
+.tm{display:grid;grid-template-columns:330px minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:900px){.tm{grid-template-columns:1fr}}
+.side{position:sticky;top:64px;max-height:calc(100vh - 80px);overflow:auto;padding-right:4px}
+.side .box{padding:12px;margin-bottom:10px}.side h4{margin:0 0 6px;font-size:14px}
+.ent{display:flex;align-items:center;gap:6px;width:100%;text-align:left;background:#fff;color:#1f2937;border:1px solid #e5e7eb;border-radius:8px;padding:6px 9px;margin:0 0 4px;font-weight:600;font-size:13px}
+.ent .dot{width:16px;text-align:center;color:#9ca3af}.ent.on .dot{color:#059669}
+.ent.cur{background:#eef2ff;border-color:#4f46e5;color:#3730a3}
+.stage{position:relative;background:#fff;border:1px solid #d1d5db;box-shadow:0 2px 14px #0002;max-width:820px;margin:0 auto;line-height:0}
+.stage img{width:100%;display:block;user-select:none;-webkit-user-drag:none}
+.layer{position:absolute;inset:0;line-height:1.25;font-family:Helvetica,Arial,sans-serif}
+.layer.armed{cursor:crosshair}
+.mk{position:absolute;margin-top:-.625em;white-space:nowrap;cursor:move;outline:1px dashed #4f46e5;background:rgba(79,70,229,.10);touch-action:none;min-width:6px;min-height:1em}
+.mk.sel{outline:2px solid #ea580c;background:rgba(234,88,12,.14)}
+.mk.ghost{pointer-events:none;outline-color:#a5b4fc;background:rgba(79,70,229,.05)}
+.mk.dyh{cursor:ns-resize}
+.mk.logo{margin-top:0;display:flex;align-items:center;justify-content:center;background:rgba(5,150,105,.12);outline-color:#059669;font-size:11px;color:#065f46;aspect-ratio:1}
+.mk.logo.sel{outline-color:#ea580c}.mk.logo img{width:100%;height:100%;object-fit:contain}
+.layer.real .mk{outline:none;background:none}.layer.real .mk.logo{background:none}
+.msk{position:absolute;background:rgba(220,38,38,.18);outline:1px dashed #dc2626;cursor:pointer}.msk.sel{outline:2px solid #ea580c;background:rgba(234,88,12,.25)}.msk.tmp{pointer-events:none}
+.layer.real .msk{background:#fff;outline:none}.layer.maskmode{cursor:crosshair}.layer.maskmode .mk,.layer.maskmode .msk:not(.tmp){pointer-events:none}
+button.tog.act{background:#dc2626;color:#fff}
+.hint{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:10px;line-height:1.4}
+.pnl label{margin:6px 0 2px;font-size:12px}.pnl input,.pnl select{padding:5px 8px}.pnl .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}.bar button,.bar .btn{margin:0}
+</style>
+<div class="box"><h2>🧩 Apne card me fields place karo</h2>
+<p class="sub">Neeche aapka card hai. Left se koi cheez chuno (jaise <b>Student Name</b>), phir card par <b>jahan wo likhna hai wahan click</b> karo. Marker ko kheench kar adjust kar sakte ho. Text asli size me dikhta hai, jaisa PDF me aayega.</p>
+<div class="bar"><button class="alt" onclick="save(false)">💾 Save</button><button class="or" onclick="save(true)">👁 Save + PDF preview</button>
+<button class="gh" id="autob" onclick="auto()" {{ '' if ai_on else 'disabled title="Gemini key (.env) set nahi hai"' }}>🤖 AI se apne aap place karo</button>
+<a class="btn gh" href="{{ url_for('setup') }}">← School Setup</a><span id="msg" class="sub" style="margin:0"></span></div></div>
+<div class="tm">
+<div class="side">
+ <div class="box"><h4>Likhawat</h4><div class="two" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+  <div><label style="margin:0 0 2px;font-size:12px">Size (pt)</label><input type="number" id="gsize" min="5" max="40" step=".5"></div>
+  <div><label style="margin:0 0 2px;font-size:12px">Rang</label><input type="color" id="gcolor" style="padding:2px;height:34px"></div></div>
+  <label style="font-weight:400;margin-top:6px"><input type="checkbox" id="gbold"> Bold</label>
+  <label style="font-weight:400"><input type="checkbox" id="real"> Asli look (dabbe chhupao)</label></div>
+ <div class="box pnl" id="panel"><div class="sub" style="margin:0">Koi marker chuno, uski setting yahan aayegi.</div></div>
+ <div class="box"><h4>🩹 Purana data mitao</h4><div class="hint">Agar aapka card <b>bhara hua</b> hai (kisi student ka naam / marks likhe hain), to unke upar box kheench do — wo card ke rang se dhak jayenge aur naya data wahan aayega. Table ki lines bachi rahengi agar box line ke andar rakho.</div>
+  <button type="button" class="sm gh tog" id="maskb" onclick="toggleMask()">✏️ Box kheencho (mask mode)</button> <button type="button" class="sm del" onclick="clearMasks()">Sab masks hatao</button></div>
+ <div class="box"><h4>Student aur School</h4><div id="l-items"></div></div>
+ <div class="box"><h4>Marks table</h4><div class="hint">1) <b>Subject ka naam</b> chuno → card ki <b>pehli subject-row</b> me click. 2) Baaki columns ek ek karke usi row me click (y apne aap barabar rahega). 3) Doosri row wale text ko neeche/upar kheench ke <b>row gap</b> set karo.</div><div id="l-marks"></div></div>
+ {% if has_co %}<div class="box"><h4>Co-scholastic (grade wale)</h4><div id="l-co"></div></div>{% endif %}
+</div>
+<div><div class="stage" id="stage"><img id="card" src="{{ url_for('tpl_img') }}?v={{ ver }}" draggable="false"><div class="layer" id="layer"></div></div></div>
+</div>
+<script>
+const PW={{ pw }},PH={{ ph }},FIELDS={{ fields|tojson }},MCOLS={{ mcols|tojson }},COCOLS={{ cocols|tojson }},WRAP={{ wrap|tojson }},HAS_LOGO={{ 'true' if school_logo else 'false' }};
+const SUBS=[['Hindi',['17','62','9','18','40','9','9','9'],'88','100','A'],['English',['18','66','10','18','44','10','10','10'],'94','100','A+'],['Maths',['15','55','8','14','38','8','8','8'],'78','100','B'],['Science',['16','58','9','15','41','9','9','9'],'83','100','A']];
+const COS=[['Discipline','A'],['Reading Skill','B'],['Creative Thinking','A']];
+const COMPS={{ comps|tojson }};
+let M=Object.assign({size:11,bold:false,color:'#111111',items:{},tables:{},masks:[]},{{ mapping|tojson }});M.items=M.items||{};M.tables=M.tables||{};M.masks=M.masks||[];
+let sel=null,selMask=null,drag=null,dirty=false,maskMode=false,mdraw=null;
+const $=id=>document.getElementById(id),layer=$('layer');
+const ENTS=[];
+FIELDS.forEach(f=>ENTS.push({id:'i:'+f[0],kind:'item',k:f[0],label:f[1],sample:f[2],grp:'items'}));
+MCOLS.forEach(c=>ENTS.push({id:'m:'+c[0],kind:'col',t:'marks',k:c[0],label:c[1],grp:'marks'}));
+COCOLS.forEach(c=>ENTS.push({id:'c:'+c[0],kind:'col',t:'co',k:c[0],label:c[1],grp:'co'}));
+const E=id=>ENTS.find(e=>e.id===id);
+const SC=()=>layer.clientWidth/PW;
+function placed(e){return e.kind==='item'?!!M.items[e.k]:!!(M.tables[e.t]&&M.tables[e.t].cols[e.k])}
+function data(e){return e.kind==='item'?M.items[e.k]:(M.tables[e.t]&&M.tables[e.t].cols[e.k])}
+function curSize(e){const d=data(e)||{};const t=e.kind==='col'?M.tables[e.t]:null;return d.s||(t&&t.s)||M.size}
+
+function renderList(){['items','marks','co'].forEach(g=>{const box=$('l-'+g);if(!box)return;box.innerHTML='';
+ ENTS.filter(e=>e.grp===g).forEach(e=>{const b=document.createElement('button');b.type='button';b.className='ent'+(placed(e)?' on':'')+(sel===e.id?' cur':'');
+  b.innerHTML='<span class="dot">'+(placed(e)?'✓':'○')+'</span><span>'+e.label+'</span>';b.onclick=()=>{select(e.id)};box.appendChild(b)})});
+ layer.classList.toggle('armed',!!sel&&!placed(E(sel)))}
+function sampleFor(e,row){
+ if(e.kind==='item'){if(e.k==='date')return new Date().toLocaleDateString('en-GB').replace(/\//g,'-');return e.sample}
+ if(e.t==='marks'){const s=SUBS[row];if(e.k==='subject')return s[0];if(e.k==='total')return s[2];if(e.k==='smax')return s[3];if(e.k==='grade')return s[4];
+  const i=COMPS.indexOf(e.k.slice(2));if(e.k.startsWith('x:'))return ['20','70','10','20','50','10','10','10'][(i<0?0:i)%8];return s[1][(i<0?0:i)%8]}
+ const s=COS[row];return e.k==='area'?s[0]:s[1]}
+function mk(text,x,y,o){const d=document.createElement('div');d.className='mk'+(o.cls?' '+o.cls:'');d.style.left=(x*100)+'%';d.style.top=(y*100)+'%';
+ const a=o.a||'left';d.style.transform='translate('+(a==='center'?'-50%':a==='right'?'-100%':'0')+',0)';d.style.textAlign=a;
+ if(o.size)d.style.fontSize=(o.size*SC())+'px';if(o.w){d.style.width=(o.w*100)+'%';d.style.whiteSpace='normal'}
+ d.textContent=text;return d}
+function render(){
+ layer.style.color=M.color;layer.style.fontWeight=M.bold?'700':'400';layer.innerHTML='';layer.classList.toggle('maskmode',maskMode);
+ M.masks.forEach((k,i)=>{const d=document.createElement('div');d.className='msk'+(selMask===i?' sel':'');d.style.cssText='left:'+k.x0*100+'%;top:'+k.y0*100+'%;width:'+(k.x1-k.x0)*100+'%;height:'+(k.y1-k.y0)*100+'%';
+  d.onpointerdown=ev=>{ev.preventDefault();ev.stopPropagation();sel=null;selMask=i;render()};layer.appendChild(d)});
+ if(mdraw&&mdraw.x1!==undefined){const d=document.createElement('div');d.className='msk tmp';d.style.cssText='left:'+Math.min(mdraw.x0,mdraw.x1)*100+'%;top:'+Math.min(mdraw.y0,mdraw.y1)*100+'%;width:'+Math.abs(mdraw.x1-mdraw.x0)*100+'%;height:'+Math.abs(mdraw.y1-mdraw.y0)*100+'%';layer.appendChild(d)}
+ ENTS.forEach(e=>{
+  if(e.kind==='item'){const it=M.items[e.k];if(!it)return;
+   if(e.k==='logo'){const d=document.createElement('div');d.className='mk logo'+(sel===e.id?' sel':'');d.style.left=(it.x*100)+'%';d.style.top=(it.y*100)+'%';d.style.width=((it.w||.09)*100)+'%';d.style.transform='translate(-50%,-50%)';
+    d.innerHTML=HAS_LOGO?'<img src="{{ url_for('logo') }}" draggable="false">':'LOGO';d.onpointerdown=ev=>start(ev,e,0);layer.appendChild(d);return}
+   const d=mk(sampleFor(e),it.x,it.y,{size:curSize(e),a:it.a,w:it.nw?0:(it.w||WRAP[e.k]),cls:sel===e.id?'sel':''});d.onpointerdown=ev=>start(ev,e,0);layer.appendChild(d)}
+  else{const t=M.tables[e.t],c=t&&t.cols[e.k];if(!c)return;const rows=e.t==='marks'?SUBS.length:COS.length;
+   for(let r=0;r<rows;r++){const d=mk(sampleFor(e,r),c.x,t.y0+r*t.dy,{size:curSize(e),a:c.a||(e.k==='subject'||e.k==='area'?'left':'center'),cls:(sel===e.id?'sel':'')+(r>1?' ghost':'')+(r===1?' dyh':'')});
+    if(r<2)d.onpointerdown=ev=>start(ev,e,r);layer.appendChild(d)}}});
+ renderList();renderPanel()}
+function select(id){sel=id;selMask=null;maskMode=false;$('maskb').classList.remove('act');render()}
+function pos(ev){const r=layer.getBoundingClientRect();return[Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width)),Math.min(1,Math.max(0,(ev.clientY-r.top)/r.height))]}
+function start(ev,e,row){ev.preventDefault();ev.stopPropagation();sel=e.id;selMask=null;drag={e,row};render()}
+window.addEventListener('pointermove',ev=>{if(mdraw){const[x,y]=pos(ev);mdraw.x1=x;mdraw.y1=y;render();return}if(!drag)return;const[x,y]=pos(ev),e=drag.e;dirty=true;
+ if(e.kind==='item'){const it=M.items[e.k];it.x=x;it.y=y}
+ else{const t=M.tables[e.t];if(drag.row===0){t.cols[e.k].x=x;t.y0=y}else t.dy=Math.max(.004,y-t.y0)}
+ render()});
+window.addEventListener('pointerup',()=>{drag=null;if(mdraw){const k=mdraw;mdraw=null;if(k.x1!==undefined&&Math.abs(k.x1-k.x0)>.004&&Math.abs(k.y1-k.y0)>.003){M.masks.push({x0:Math.min(k.x0,k.x1),y0:Math.min(k.y0,k.y1),x1:Math.max(k.x0,k.x1),y1:Math.max(k.y0,k.y1)});dirty=true}render()}});
+layer.addEventListener('pointerdown',ev=>{if(maskMode&&(ev.target===layer||ev.target.classList.contains('msk'))){ev.preventDefault();const[x,y]=pos(ev);mdraw={x0:x,y0:y};return}if(ev.target!==layer)return;if(!sel){if(selMask!==null){selMask=null;render()}return}const e=E(sel);if(placed(e)){sel=null;render();return}
+ const[x,y]=pos(ev);dirty=true;
+ if(e.kind==='item'){M.items[e.k]={x,y};if(e.k==='logo')M.items[e.k].w=.09}
+ else{let t=M.tables[e.t];if(!t)t=M.tables[e.t]={y0:y,dy:.03,cols:{}};t.cols[e.k]={x,a:(e.k==='subject'||e.k==='area')?'left':'center'}}
+ const nxt=ENTS.find(n=>n.grp===e.grp&&!placed(n));sel=nxt?nxt.id:null;render()});
+function renderPanel(){const p=$('panel');if(selMask!==null){p.innerHTML='<b>Mask (dhakna)</b><div class="sub" style="margin:6px 0">Ye dabba card ka purana data dhakta hai.</div><button type="button" class="sm del" onclick="M.masks.splice(selMask,1);selMask=null;dirty=true;render()">🗑 Ye mask hatao</button>';return}if(!sel){p.innerHTML='<div class="sub" style="margin:0">Koi marker ya cheez chuno, uski setting yahan aayegi.</div>';return}
+ const e=E(sel),d=data(e);if(!d){p.innerHTML='<b>'+e.label+'</b><div class="sub" style="margin:6px 0 0">👉 Ab card par us jagah click karo jahan ye likhna hai.</div>';return}
+ const t=e.kind==='col'?M.tables[e.t]:null;let h='<b>'+e.label+'</b>';
+ if(e.k==='logo'){h+='<label>Logo ki chaudai (page ka %)</label><input type="number" min="2" max="60" step="1" value="'+Math.round((d.w||.09)*100)+'" oninput="setv(\'w\',this.value/100)">'}
+ else{h+='<div class="two"><div><label>Size (pt)</label><input type="number" min="5" max="40" step=".5" value="'+(e.kind==='col'?(t.s||''):(d.s||''))+'" placeholder="'+M.size+'" oninput="setv(\'s\',this.value)"></div>'+
+  '<div><label>Align</label><select onchange="setv(\'a\',this.value)">'+['left','center','right'].map(a=>'<option value="'+a+'"'+((d.a||(e.k==='subject'||e.k==='area'?'left':(e.kind==='col'?'center':'left')))===a?' selected':'')+'>'+({left:'Left',center:'Center',right:'Right'})[a]+'</option>').join('')+'</select></div></div>';
+  if(e.kind==='item'&&WRAP[e.k])h+='<label>Wrap chaudai (page ka %)</label><input type="number" min="10" max="100" step="1" value="'+Math.round((d.w||WRAP[e.k])*100)+'" oninput="setv(\'w\',this.value/100)">';
+  if(t)h+='<label>Row gap (page ki unchai ka %)</label><input type="number" min=".4" max="20" step=".1" value="'+(t.dy*100).toFixed(1)+'" oninput="setT(\'dy\',this.value/100)">'}
+ h+='<button type="button" class="sm del" style="margin-top:10px" onclick="removeSel()">🗑 Hatao</button>';p.innerHTML=h}
+function setv(k,v){const e=E(sel),d=data(e);dirty=true;if(k==='s'&&e.kind==='col'){const t=M.tables[e.t];if(v==='')delete t.s;else t.s=+v}
+ else if(k==='s'){if(v==='')delete d.s;else d.s=+v}else if(v===''||isNaN(v)&&typeof v==='number')delete d[k];else d[k]=(k==='a')?v:+v;renderKeep()}
+function setT(k,v){const e=E(sel);M.tables[e.t][k]=Math.max(.004,+v);dirty=true;renderKeep()}
+function renderKeep(){const a=document.activeElement,i=a&&a.closest&&a.closest('#panel')?[...$('panel').querySelectorAll('input,select')].indexOf(a):-1;render();
+ if(i>=0){const n=$('panel').querySelectorAll('input,select')[i];if(n){n.focus();try{const l=n.value.length;n.setSelectionRange(l,l)}catch(_){}}}}
+function removeSel(){const e=E(sel);dirty=true;if(e.kind==='item')delete M.items[e.k];else{const t=M.tables[e.t];delete t.cols[e.k];if(!Object.keys(t.cols).length)delete M.tables[e.t]}sel=null;render()}
+function toggleMask(){maskMode=!maskMode;if(maskMode){sel=null;selMask=null}$('maskb').classList.toggle('act',maskMode);$('maskb').textContent=maskMode?'✅ Mask mode chalu — card par box kheencho':'✏️ Box kheencho (mask mode)';render()}
+function clearMasks(){if(M.masks.length&&confirm('Sab '+M.masks.length+' masks hata dun?')){M.masks=[];selMask=null;dirty=true;render()}}
+async function auto(){if((Object.keys(M.items).length||Object.keys(M.tables).length)&&!confirm('Abhi ke lagaye hue fields badal jayenge. Pakka?'))return;
+ const m=$('msg'),b=$('autob');m.textContent='⏳ AI card padh raha hai... (10-40 sec)';b.disabled=true;
+ try{const r=await fetch('{{ url_for('tplmap_auto') }}',{method:'POST'});const j=await r.json();if(!j.ok){m.textContent='❌ '+j.err;b.disabled=false;return}
+  M.items=j.map.items;M.tables=j.map.tables;M.masks=j.map.masks;M.size=j.map.size;$('gsize').value=M.size;sel=null;selMask=null;dirty=true;render();
+  m.textContent='✅ AI ne '+Object.keys(M.items).length+' fields'+(Object.keys(M.tables).length?', table'+(M.masks.length?', '+M.masks.length+' purane-data masks':''):'')+' lagaye. Ek baar check karke adjust karo, phir Save.'}catch(_){m.textContent='❌ AI se jawab nahi aaya, dobara try karo'}b.disabled=false}
+$('gsize').value=M.size;$('gcolor').value=M.color;$('gbold').checked=!!M.bold;
+$('gsize').oninput=e=>{M.size=+e.target.value||11;dirty=true;render()};$('gcolor').oninput=e=>{M.color=e.target.value;dirty=true;render()};
+$('gbold').onchange=e=>{M.bold=e.target.checked;dirty=true;render()};$('real').onchange=e=>layer.classList.toggle('real',e.target.checked);
+async function save(prev){const m=$('msg');m.textContent='Save ho raha hai...';
+ try{const r=await fetch('{{ url_for('tplmap_save') }}',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(M)});const j=await r.json();
+  if(!j.ok)throw 0;dirty=false;m.textContent='✅ Save ho gaya ('+j.items+' fields, '+j.tables+' table, '+j.masks+' masks)';if(prev)window.open('{{ url_for('preview', tpl='custom') }}','_blank')}catch(_){m.textContent='❌ Save nahi hua, dobara try karo'}}
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
+window.addEventListener('resize',render);$('card').addEventListener('load',render);render();
+</script>{% endblock %}

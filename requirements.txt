@@ -5,3 +5,4 @@ reportlab
 pillow
 pymongo[srv]
 cloudinary
+certifi

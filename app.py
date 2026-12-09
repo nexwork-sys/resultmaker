@@ -7,7 +7,6 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 import pdfgen
-import tplcard
 import ai
 import storage
 
@@ -35,10 +34,9 @@ CREATE TABLE IF NOT EXISTS marks(student_id INTEGER, exam TEXT, subject TEXT, co
 CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY, kind TEXT, class_name TEXT, exam TEXT, payload TEXT, images TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS extra(student_id INTEGER, exam TEXT, co TEXT, remark TEXT, PRIMARY KEY(student_id,exam));
 """
-DEFAULTS = {'school_name': 'My School', 'address': '', 'logo': '', 'template': 'modern',
+DEFAULTS = {'school_name': 'My School', 'address': '', 'logo': '', 'template': 'modern', 'design': '',
             'components': 'Unit Test,Half Yearly,Notebook', 'coareas': 'Discipline,Reading Skill,Writing Skill,Creative Thinking',
-            'exam': 'Half Yearly Exam 2026-27', 'fields': 'father,mother,sid,dob', 'show_rank': '1', 'show_remarks': '1',
-            'tpl_img': '', 'tpl_map': '', 'tpl_on': '0'}
+            'exam': 'Half Yearly Exam 2026-27', 'fields': 'father,mother,sid,dob', 'show_rank': '1', 'show_remarks': '1'}
 
 # ---- Result format: student ki kaun si details result card / form / page me aayengi
 # (key, label, AI ko batane ka naam, form me width-weight)
@@ -122,6 +120,18 @@ def active_fields():
 
 def fmt_opts():
     return {'rank': S('show_rank') == '1', 'remarks': S('show_remarks') == '1'}
+
+def active_theme():
+    raw = S('design')
+    if raw:
+        try:
+            d = json.loads(raw)
+            if isinstance(d, dict) and d.get('accent'):
+                d.setdefault('label', 'Auto-matched (%s)' % d['accent'])
+                return d
+        except Exception:
+            pass
+    return pdfgen.THEMES.get(S('template'), pdfgen.THEMES['modern'])
 
 def class_key(name):
     base = name.split('-')[0]
@@ -208,7 +218,7 @@ def class_results(cls, exam):
 @app.context_processor
 def inject():
     return {'S': S, 'school_logo': S('logo'), 'nav_classes': classes(), 'fields': active_fields(), 'opts': fmt_opts(),
-            'theme': pdfgen.THEMES.get(S('template'), pdfgen.THEMES['modern'])}
+            'theme': active_theme()}
 
 @app.route('/')
 def home():
@@ -222,6 +232,10 @@ def logo():
     p = school()['logo']
     if not p or not os.path.exists(p): abort(404)
     return send_file(p)
+
+@app.route('/favicon.ico')
+def favicon():
+    return ('', 204)
 
 # ---------- setup (admin)
 def setup_action(a):
@@ -276,22 +290,9 @@ def setup_action(a):
             q('DELETE FROM marks WHERE student_id=?', (i,)); q('DELETE FROM extra WHERE student_id=?', (i,))
         q('DELETE FROM students WHERE class_name=?', (c,)); q('DELETE FROM subjects WHERE class_name=?', (c,)); q('DELETE FROM classes WHERE name=?', (c,))
         commit(); flash('Class hata di (students aur marks bhi).')
-    elif a == 'tplcard':
-        f = request.files.get('card')
-        if request.form.get('rm_card'):
-            set_S('tpl_img', ''); set_S('tpl_map', ''); set_S('tpl_on', '0'); commit(); flash('Admin ka card hata diya. Ab upar wale designs se result banenge.'); return None
-        if f and f.filename:
-            try: im = open_images(f)[0]
-            except ValueError as e:
-                flash_err(str(e)); return redirect(url_for('setup'))
-            name = 'card_%s.jpg' % os.urandom(3).hex()
-            im.save(os.path.join(DATA, name), quality=93, subsampling=0); storage.put(os.path.join(DATA, name))
-            set_S('tpl_img', name); set_S('tpl_on', '1'); commit()
-            flash('Card upload ho gaya. Ab neeche "Fields place karo" dabake batao ki naam, marks, rank sab card me kahan likhna hai.')
-            return redirect(url_for('tplmap'))
-        set_S('tpl_on', '1' if request.form.get('tpl_on') else '0'); commit(); flash('Save ho gaya.')
     elif a == 'template':
-        set_S('template', request.form.get('t') if request.form.get('t') in pdfgen.THEMES else 'modern')
+        if request.form.get('design_json'):
+            set_S('design', request.form.get('design_json'))
         ok = {f[0] for f in OPTIONAL_FIELDS}
         set_S('fields', ','.join(k for k in request.form.getlist('fields') if k in ok))
         set_S('show_rank', '1' if request.form.get('show_rank') else '0')
@@ -316,9 +317,8 @@ def setup():
         setups.append({'name': c, 'subjects': ss, 'students': ns})
     base_edit = edit.split('-')[0] if edit else ''
     return render_template('setup.html', comps=comps, rows=rows, setups=setups, edit=edit, base_edit=base_edit,
-                           all_classes=ORDER, themes=pdfgen.THEMES, cur_tpl=S('template'), optional_fields=OPTIONAL_FIELDS,
-                           cur_fields=set(csv_list(S('fields'))), ai_on=ai.have_key(),
-                           tpl_img=S('tpl_img') if tpl_path() else '', tpl_on=S('tpl_on') == '1', tpl_on_active=bool(tpl_active()), tpl_n=len(tpl_map().get('items', {})) + sum(len(t['cols']) for t in tpl_map().get('tables', {}).values()))
+                           all_classes=ORDER, optional_fields=OPTIONAL_FIELDS,
+                           cur_fields=set(csv_list(S('fields'))), ai_on=ai.have_key())
 
 NO_KEY = 'Gemini key set nahi hai. Project folder (jahan app.py hai) me ".env" file banao: GEMINI_API_KEY=apni_key (README dekho). Tab tak neeche "haath se set karo" use kar sakte ho.'
 
@@ -348,6 +348,9 @@ def setup_scan():
         flash(str(e), 'aierr'); return back
     except ValueError as e:
         flash_err(str(e)); return back
+    except Exception as e:
+        app.logger.exception('setup_scan crash')
+        flash_err('Scan error: %s' % e); return back
     return redirect(url_for('setup_review', draft=did))
 
 def _guess_classes(c):
@@ -362,8 +365,9 @@ def setup_review():
     if not d: return redirect(url_for('setup'))
     f = d['payload']; comps = f['components'] or ['Marks']
     rows = [{'n': s['name'], 'm': s['max']} for s in f['subjects']]
-    return render_template('setup_review.html', f=f, comps=comps, rows=rows, did=request.args.get('draft'), images=d['images'], all_classes=ORDER,
-                           picked=_guess_classes(f['class']) or ORDER, themes=pdfgen.THEMES, cur_tpl=S('template'), optional_fields=OPTIONAL_FIELDS,
+    design = f.get('design') or {'label': 'Auto-matched (#4f46e5, none border)', 'accent': '#4f46e5', 'band': True, 'border': 'none', 'rule': False, 'font': 'Helvetica'}
+    return render_template('setup_review.html', f=f, design=design, comps=comps, rows=rows, did=request.args.get('draft'), images=d['images'], all_classes=ORDER,
+                           picked=_guess_classes(f['class']) or ORDER, optional_fields=OPTIONAL_FIELDS,
                            cur_fields=set(f['fields']))
 
 @app.route('/setup/apply', methods=['POST'])
@@ -379,106 +383,25 @@ def setup_apply():
             from PIL import Image
             Image.open(storage.ensure(os.path.join(UP, d['payload']['logo']))).convert('RGBA').save(os.path.join(DATA, 'logo.png')); storage.put(os.path.join(DATA, 'logo.png')); set_S('logo', 'logo.png'); commit()
         except Exception: pass
-    flash('Result format save ho gaya — school, subjects, marks columns, classes sab set. Ab Students / Marks page isi ke hisab se kaam karenge.')
+    flash('Result format aur design save ho gaya — school, subjects, marks columns, classes sab set. Ab Students / Marks page isi ke hisab se kaam karenge.')
     return redirect(url_for('home'))
 
 @app.route('/preview/<tpl>.pdf')
 def preview(tpl):
-    d = sample_result()
-    if tpl == 'custom':
-        if not (tpl_path() and tpl_map()):
-            flash_err('Pehle card upload karke fields place karo.'); return redirect(url_for('setup'))
-        data = tplcard.build_template_pdf(school(), [d], 'Sample Exam', tpl_path(), tpl_map())
-    else:
-        if tpl not in pdfgen.THEMES: abort(404)
-        data = pdfgen.build_pdf(school(), [d], 'Sample Exam', tpl, active_fields(), fmt_opts())
-    return Response(data, mimetype='application/pdf')
-
-# ---------- admin ka apna card (template)
-def tpl_path():
-    nm = S('tpl_img')
-    if not nm: return None
-    p = storage.ensure(os.path.join(DATA, nm))
-    return p if os.path.exists(p) else None
-
-def tpl_map():
-    try: return json.loads(S('tpl_map') or '{}')
-    except ValueError: return {}
-
-def tpl_active():
-    m = tpl_map()
-    return S('tpl_on') == '1' and tpl_path() and (m.get('items') or m.get('tables'))
-
-def render_pdf(results_, exam, force_theme=None):
-    """Admin ka card laga hai to usi ke upar, warna chuna hua design."""
-    if not force_theme and tpl_active():
-        return tplcard.build_template_pdf(school(), results_, exam, tpl_path(), tpl_map())
-    return pdfgen.build_pdf(school(), results_, exam, force_theme or S('template'), active_fields(), fmt_opts())
-
-def sample_result():
-    """Preview / field-placer ke liye nakli student. Marks columns school ke apne setup se aate hain."""
-    comps = csv_list(S('components')) or ['Marks']
-    mx = [20, 70, 10, 20, 50, 10, 10, 10]
-    fr = {'Hindi': .85, 'English': .92, 'Maths': .74, 'Science': .8, 'Social Science': .7}
-    subjects, tot, mxt = [], 0, 0
-    for nm, gr in [('Hindi', 'A'), ('English', 'A+'), ('Maths', 'B'), ('Science', 'A'), ('Social Science', 'B')]:
-        cells = []
-        for i in range(len(comps)):
-            m_ = mx[i] if i < len(mx) else 10
-            cells.append({'na': False, 'marks': round(m_ * fr[nm]), 'max': m_, 'absent': False})
-        t = sum(c['marks'] for c in cells); m2 = sum(c['max'] for c in cells)
-        subjects.append({'name': nm, 'cells': cells, 'max': m2, 'total': t, 'pct': round(t * 100 / m2, 2), 'grade': gr}); tot += t; mxt += m2
-    return {'student': {'name': 'Rahul Kumar', 'father': 'Suresh Kumar', 'mother': 'Sunita Devi', 'roll': '1', 'sid': 'S101', 'dob': '12-05-2015', 'class_name': '5-A',
-                        'gender': 'M', 'mobile': '9876543210', 'aadhaar': '1234 5678 9012', 'address': 'Sigra, Varanasi'},
-            'cols': comps, 'subjects': subjects, 'total': tot, 'max': mxt, 'percent': round(tot * 100 / mxt, 2), 'grade': 'A', 'result': 'PASS', 'rank': 3,
-            'remark': 'Rahul ne Maths aur Science me achha kiya. Mehnat jaari rakhein.',
-            'co': [['Discipline', 'A'], ['Reading Skill', 'B'], ['Creative Thinking', 'A']], 'has': True}
-
-@app.route('/tpl_img')
-def tpl_img():
-    p = tpl_path()
-    if not p: abort(404)
-    return send_file(p, max_age=0)
-
-@app.route('/setup/template')
-def tplmap():
-    p = tpl_path()
-    if not p:
-        flash_err('Pehle apne result card ki photo / PDF upload karo (School Setup me).'); return redirect(url_for('setup'))
-    from PIL import Image
-    iw, ih = Image.open(p).size
-    pw, ph = tplcard.page_size(iw, ih)
-    comps = csv_list(S('components')); coareas = csv_list(S('coareas'))
-    sample_sub = [['Hindi', 17, 62, 9], ['English', 18, 66, 10], ['Maths', 15, 55, 8], ['Science', 16, 58, 9]]
-    return render_template('tplmap.html', pw=pw, ph=ph, ver=S('tpl_img'), fields=tplcard.field_catalog(comps), mcols=tplcard.marks_cols(comps), cocols=tplcard.CO_COLS,
-                           wrap=tplcard.WRAP_DEFAULT, mapping=tpl_map(), comps=comps, on=S('tpl_on') == '1', has_co=bool(coareas), ai_on=ai.have_key())
-
-@app.route('/setup/template/auto', methods=['POST'])
-def tplmap_auto():
-    """AI card padhke fields, table columns aur (bhare card ke liye) purana-data-dhakne ke masks apne aap lagata hai."""
-    if not ai.have_key(): return {'ok': False, 'err': NO_KEY}
-    p = tpl_path()
-    if not p: return {'ok': False, 'err': 'Card nahi mila.'}
-    from PIL import Image
-    iw, ih = Image.open(p).size; ph = tplcard.page_size(iw, ih)[1]
-    comps = csv_list(S('components'))
-    mc, cc = tplcard.marks_cols(comps), tplcard.CO_COLS
-    try:
-        fc = tplcard.field_catalog(comps)
-        j = ai.read_layout(p, [(f[0], f[1]) for f in fc if f[0] != 'logo'], mc, cc)
-    except ai.AIError as e:
-        return {'ok': False, 'err': str(e)}
-    m = tplcard.layout_to_mapping(j, ph, {f[0] for f in fc}, {c[0] for c in mc}, {c[0] for c in cc})
-    return {'ok': True, 'map': m}
-
-@app.route('/setup/template/save', methods=['POST'])
-def tplmap_save():
-    raw = request.get_json(silent=True) or {}
-    comps = csv_list(S('components'))
-    m = tplcard.clean_mapping(raw, {f[0] for f in tplcard.field_catalog(comps)},
-                              {'marks': {c[0] for c in tplcard.marks_cols(comps)}, 'co': {c[0] for c in tplcard.CO_COLS}})
-    set_S('tpl_map', json.dumps(m)); set_S('tpl_on', '1'); commit()
-    return {'ok': True, 'items': len(m['items']), 'tables': len(m['tables']), 'masks': len(m['masks'])}
+    theme_arg = active_theme() if tpl == 'auto' else (tpl if tpl in pdfgen.THEMES else None)
+    if not theme_arg: abort(404)
+    cells = lambda *a: [{'na': False, 'marks': m, 'max': x, 'absent': False} for m, x in a]
+    subs = [('Hindi', cells((17, 20), (62, 70), (9, 10)), 'A'), ('English', cells((18, 20), (66, 70), (10, 10)), 'A+'),
+            ('Maths', cells((15, 20), (55, 70), (8, 10)), 'B'), ('Science', cells((16, 20), (58, 70), (9, 10)), 'A')]
+    d = {'student': {'name': 'Rahul Kumar', 'father': 'Suresh Kumar', 'mother': 'Sunita Devi', 'roll': '1', 'sid': 'S101', 'dob': '12-05-2015', 'class_name': '5-A',
+                     'gender': 'M', 'mobile': '9876543210', 'aadhaar': '1234 5678 9012', 'address': 'Sigra, Varanasi'},
+         'cols': ['Unit Test', 'Half Yearly', 'Notebook'], 'subjects': [], 'total': 0, 'max': 0, 'percent': 0, 'grade': 'A', 'result': 'PASS', 'rank': 3,
+         'remark': 'Rahul ne Maths aur Science me achha kiya. Mehnat jaari rakhein.', 'co': [['Discipline', 'A'], ['Reading Skill', 'B'], ['Creative Thinking', 'A']], 'has': True}
+    for nm, cs, gr in subs:
+        t = sum(c['marks'] for c in cs); mx = sum(c['max'] for c in cs)
+        d['subjects'].append({'name': nm, 'cells': cs, 'max': mx, 'total': t, 'pct': round(t * 100 / mx, 2), 'grade': gr}); d['total'] += t; d['max'] += mx
+    d['percent'] = round(d['total'] * 100 / d['max'], 2)
+    return Response(pdfgen.build_pdf(school(), [d], 'Sample Exam', theme_arg, active_fields(), fmt_opts()), mimetype='application/pdf')
 
 # ---------- shared helpers: sheets, photos, drafts
 UP = os.path.join(DATA, 'uploads')
@@ -576,7 +499,7 @@ def students_sheet():
     if not cls: abort(404)
     try: rows = max(10, min(100, int(request.args.get('rows', 40))))
     except ValueError: rows = 40
-    return send_file(io.BytesIO(pdfgen.build_students_sheet(school(), cls, rows, active_fields(), S('template'))), mimetype='application/pdf', as_attachment=True, download_name='Student_Details_Form_Class_%s.pdf' % cls)
+    return send_file(io.BytesIO(pdfgen.build_students_sheet(school(), cls, rows, active_fields(), active_theme())), mimetype='application/pdf', as_attachment=True, download_name='Student_Details_Form_Class_%s.pdf' % cls)
 
 @app.route('/students/scan', methods=['POST'])
 def students_scan():
@@ -594,6 +517,9 @@ def students_scan():
         flash(str(e), 'aierr'); return back
     except ValueError as e:
         flash_err(str(e)); return back
+    except Exception as e:
+        app.logger.exception('students_scan crash')
+        flash_err('Scan error: %s' % e); return back
     flash('AI ne %d students padhe. Neeche check karo, galti ho to theek karo, phir Save dabao.' % len(rows))
     return redirect(url_for('students', **{'class': cls, 'draft': did}))
 
@@ -634,7 +560,7 @@ def marks_sheet():
     if not L['subs'] or not L['stu']:
         flash_err('Pehle is class ke subjects (School Setup) aur students (Students page) bharo.'); return redirect(url_for('marks', **{'class': cls}))
     groups = grouped(cols) + ([('Remarks', [{'label': 'Remarks', 'max': None, 'w': 4}])] if fmt_opts()['remarks'] else [])
-    return send_file(io.BytesIO(pdfgen.build_marks_sheet(school(), cls, exam, L['stu'], groups, tpl=S('template'))), mimetype='application/pdf', as_attachment=True,
+    return send_file(io.BytesIO(pdfgen.build_marks_sheet(school(), cls, exam, L['stu'], groups, tpl=active_theme())), mimetype='application/pdf', as_attachment=True,
                      download_name='Marks_Sheet_Class_%s.pdf' % cls)
 
 @app.route('/marks/scan', methods=['POST'])
@@ -657,6 +583,9 @@ def marks_scan():
         flash(str(e), 'aierr'); return back
     except ValueError as e:
         flash_err(str(e)); return back
+    except Exception as e:
+        app.logger.exception('marks_scan crash')
+        flash_err('Scan error: %s' % e); return back
     flash('AI ne %d students ki rows padhi. Neeche check karo (peele cells AI ne bhare), phir Save dabao.' % len(got))
     return redirect(url_for('marks_review', **{'class': cls, 'exam': exam, 'draft': did}))
 
@@ -730,7 +659,7 @@ def results():
     return render_template('results.html', cls=cls, cl=cl, exam=exam, res=res, exams=exams)
 
 def pdf_response(results_, exam, fname, dl):
-    data = render_pdf(results_, exam)
+    data = pdfgen.build_pdf(school(), results_, exam, active_theme(), active_fields(), fmt_opts())
     return send_file(io.BytesIO(data), mimetype='application/pdf', as_attachment=dl, download_name=fname)
 
 @app.route('/result/<int:sid>.pdf')
