@@ -318,7 +318,7 @@ def setup():
     return render_template('setup.html', comps=comps, rows=rows, setups=setups, edit=edit, base_edit=base_edit,
                            all_classes=ORDER, themes=pdfgen.THEMES, cur_tpl=S('template'), optional_fields=OPTIONAL_FIELDS,
                            cur_fields=set(csv_list(S('fields'))), ai_on=ai.have_key(),
-                           tpl_img=S('tpl_img') if tpl_path() else '', tpl_on=S('tpl_on') == '1', tpl_n=len(tpl_map().get('items', {})) + sum(len(t['cols']) for t in tpl_map().get('tables', {}).values()))
+                           tpl_img=S('tpl_img') if tpl_path() else '', tpl_on=S('tpl_on') == '1', tpl_on_active=bool(tpl_active()), tpl_n=len(tpl_map().get('items', {})) + sum(len(t['cols']) for t in tpl_map().get('tables', {}).values()))
 
 NO_KEY = 'Gemini key set nahi hai. Project folder (jahan app.py hai) me ".env" file banao: GEMINI_API_KEY=apni_key (README dekho). Tab tak neeche "haath se set karo" use kar sakte ho.'
 
@@ -450,17 +450,35 @@ def tplmap():
     pw, ph = tplcard.page_size(iw, ih)
     comps = csv_list(S('components')); coareas = csv_list(S('coareas'))
     sample_sub = [['Hindi', 17, 62, 9], ['English', 18, 66, 10], ['Maths', 15, 55, 8], ['Science', 16, 58, 9]]
-    return render_template('tplmap.html', pw=pw, ph=ph, ver=S('tpl_img'), fields=tplcard.FIELD_CATALOG, mcols=tplcard.marks_cols(comps), cocols=tplcard.CO_COLS,
-                           wrap=tplcard.WRAP_DEFAULT, mapping=tpl_map(), comps=comps, on=S('tpl_on') == '1', has_co=bool(coareas))
+    return render_template('tplmap.html', pw=pw, ph=ph, ver=S('tpl_img'), fields=tplcard.field_catalog(comps), mcols=tplcard.marks_cols(comps), cocols=tplcard.CO_COLS,
+                           wrap=tplcard.WRAP_DEFAULT, mapping=tpl_map(), comps=comps, on=S('tpl_on') == '1', has_co=bool(coareas), ai_on=ai.have_key())
+
+@app.route('/setup/template/auto', methods=['POST'])
+def tplmap_auto():
+    """AI card padhke fields, table columns aur (bhare card ke liye) purana-data-dhakne ke masks apne aap lagata hai."""
+    if not ai.have_key(): return {'ok': False, 'err': NO_KEY}
+    p = tpl_path()
+    if not p: return {'ok': False, 'err': 'Card nahi mila.'}
+    from PIL import Image
+    iw, ih = Image.open(p).size; ph = tplcard.page_size(iw, ih)[1]
+    comps = csv_list(S('components'))
+    mc, cc = tplcard.marks_cols(comps), tplcard.CO_COLS
+    try:
+        fc = tplcard.field_catalog(comps)
+        j = ai.read_layout(p, [(f[0], f[1]) for f in fc if f[0] != 'logo'], mc, cc)
+    except ai.AIError as e:
+        return {'ok': False, 'err': str(e)}
+    m = tplcard.layout_to_mapping(j, ph, {f[0] for f in fc}, {c[0] for c in mc}, {c[0] for c in cc})
+    return {'ok': True, 'map': m}
 
 @app.route('/setup/template/save', methods=['POST'])
 def tplmap_save():
     raw = request.get_json(silent=True) or {}
     comps = csv_list(S('components'))
-    m = tplcard.clean_mapping(raw, {f[0] for f in tplcard.FIELD_CATALOG},
+    m = tplcard.clean_mapping(raw, {f[0] for f in tplcard.field_catalog(comps)},
                               {'marks': {c[0] for c in tplcard.marks_cols(comps)}, 'co': {c[0] for c in tplcard.CO_COLS}})
     set_S('tpl_map', json.dumps(m)); set_S('tpl_on', '1'); commit()
-    return {'ok': True, 'items': len(m['items']), 'tables': len(m['tables'])}
+    return {'ok': True, 'items': len(m['items']), 'tables': len(m['tables']), 'masks': len(m['masks'])}
 
 # ---------- shared helpers: sheets, photos, drafts
 UP = os.path.join(DATA, 'uploads')
