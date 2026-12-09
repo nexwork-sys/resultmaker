@@ -12,7 +12,11 @@ def _col():
     global _client
     if _client is None:
         from pymongo import MongoClient
-        _client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=8000)
+        try:
+            import certifi
+            _client = MongoClient(MONGO_URI, tlsCAFile=certifi.where(), serverSelectionTimeoutMS=8000)
+        except Exception:
+            _client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=8000)
     return _client[os.environ.get('MONGODB_DB', 'resultmaker')]['app_db']
 
 # ---------------- database (SQLite file ka snapshot Atlas me)
@@ -45,17 +49,22 @@ def _pid(path):
 
 def put(path):
     if not CLD or not os.path.exists(path): return
-    import cloudinary.uploader
-    pid, _ = _pid(path)
-    cloudinary.uploader.upload(path, public_id=pid, overwrite=True, invalidate=True, resource_type='image')
+    try:
+        import cloudinary.uploader
+        pid, _ = _pid(path)
+        cloudinary.uploader.upload(path, public_id=pid, overwrite=True, invalidate=True, resource_type='image')
+    except Exception as e:
+        print('Cloudinary upload skipped:', e)
 
 def ensure(path):
     """File local me na ho (naya serverless instance) to Cloudinary se utaar lo."""
     if os.path.exists(path) or not CLD: return path
-    import cloudinary.utils
-    pid, ext = _pid(path)
-    url = cloudinary.utils.cloudinary_url(pid, format=ext, secure=True)[0]
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    try: urllib.request.urlretrieve(url, path)
-    except Exception: pass
+    try:
+        import cloudinary.utils
+        pid, ext = _pid(path)
+        url = cloudinary.utils.cloudinary_url(pid, format=ext, secure=True)[0]
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        urllib.request.urlretrieve(url, path)
+    except Exception:
+        pass
     return path
