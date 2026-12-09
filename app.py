@@ -67,7 +67,9 @@ def sync_in():
 def sync_out(resp):
     d = g.get('db')
     if d is not None and d.total_changes > 0:
-        d.commit(); storage.push(DB)
+        d.commit()
+        try: storage.push(DB)
+        except Exception as e: app.logger.error('Mongo push failed: %s', e)
     return resp
 
 @app.teardown_appcontext
@@ -82,13 +84,16 @@ def q(sql, args=()):
 def commit(): db().commit()
 
 def init_db():
-    storage.pull(DB, force=True)
+    try: storage.pull(DB, force=True)
+    except Exception as e: app.logger.error('Init pull failed: %s', e)
     c = sqlite3.connect(DB); c.executescript(SCHEMA)
     have = {r[1] for r in c.execute('PRAGMA table_info(students)')}
     for k in ALL_KEYS:                       # purani DB me naye columns jodo
         if k not in have: c.execute("ALTER TABLE students ADD COLUMN %s TEXT DEFAULT ''" % k)
     c.commit(); c.close()
-    if storage.MONGO_URI and storage._local_v in (None, 0): storage.push(DB)
+    if storage.MONGO_URI and storage._local_v in (None, 0):
+        try: storage.push(DB)
+        except Exception as e: app.logger.error('Init push failed: %s', e)
 
 def S(k):
     r = q('SELECT v FROM settings WHERE k=?', (k,)).fetchone()
@@ -372,19 +377,24 @@ def setup_review():
 
 @app.route('/setup/apply', methods=['POST'])
 def setup_apply():
-    for a in ('school', 'setup', 'template'):
-        r = setup_action(a)
-        if r:                                    # galti: flash ke sath wapas review par
-            return redirect(url_for('setup_review', draft=request.form.get('draft')))
-    session.pop('_flashes', None)
-    d = get_draft(request.form.get('draft'), 'format', '')
-    if d and request.form.get('use_logo') and d['payload'].get('logo'):
-        try:
-            from PIL import Image
-            Image.open(storage.ensure(os.path.join(UP, d['payload']['logo']))).convert('RGBA').save(os.path.join(DATA, 'logo.png')); storage.put(os.path.join(DATA, 'logo.png')); set_S('logo', 'logo.png'); commit()
-        except Exception: pass
-    flash('Result format aur design save ho gaya — school, subjects, marks columns, classes sab set. Ab Students / Marks page isi ke hisab se kaam karenge.')
-    return redirect(url_for('home'))
+    try:
+        for a in ('school', 'setup', 'template'):
+            r = setup_action(a)
+            if r:                                    # galti: flash ke sath wapas review par
+                return redirect(url_for('setup_review', draft=request.form.get('draft')))
+        session.pop('_flashes', None)
+        d = get_draft(request.form.get('draft'), 'format', '')
+        if d and request.form.get('use_logo') and d['payload'].get('logo'):
+            try:
+                from PIL import Image
+                Image.open(storage.ensure(os.path.join(UP, d['payload']['logo']))).convert('RGBA').save(os.path.join(DATA, 'logo.png')); storage.put(os.path.join(DATA, 'logo.png')); set_S('logo', 'logo.png'); commit()
+            except Exception: pass
+        flash('Result format aur design save ho gaya — school, subjects, marks columns, classes sab set. Ab Students / Marks page isi ke hisab se kaam karenge.')
+        return redirect(url_for('home'))
+    except Exception as e:
+        app.logger.exception('setup_apply crash')
+        flash_err('Save error: %s' % e)
+        return redirect(url_for('setup'))
 
 @app.route('/preview/<tpl>.pdf')
 def preview(tpl):
