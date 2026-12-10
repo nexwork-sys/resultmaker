@@ -1,9 +1,9 @@
-"""Gemini se handwritten sheet aur result card template ki photo padhna."""
+"""OpenAI GPT Vision se handwritten sheet aur result card template ki photo padhna (standard urllib)."""
 import os, json, base64, re, time, urllib.request, urllib.error
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_MODEL = 'gemini-3.8-flash'
-FALLBACKS = ['gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-2.5-flash']
+DEFAULT_MODEL = 'gpt-4o'
+FALLBACKS = ['gpt-4o-mini']
 
 
 class AIError(Exception):
@@ -26,16 +26,20 @@ def _env():
 
 def api_key():
     _env()
-    return os.environ.get('GEMINI_API_KEY', '').strip()
+    return os.environ.get('OPENAI_API_KEY', '').strip()
 
 
 def have_key():
     return bool(api_key())
 
 
-def _post(model, body, key):
-    url = 'https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent' % model
-    req = urllib.request.Request(url, json.dumps(body).encode(), {'Content-Type': 'application/json', 'x-goog-api-key': key})
+def _post(body, key):
+    url = 'https://api.openai.com/v1/chat/completions'
+    req = urllib.request.Request(
+        url,
+        json.dumps(body).encode(),
+        {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key}
+    )
     with urllib.request.urlopen(req, timeout=180) as r:
         return json.load(r)
 
@@ -43,46 +47,58 @@ def _post(model, body, key):
 def call(prompt, image_paths):
     key = api_key()
     if not key:
-        raise AIError('Gemini key set nahi hai. Project folder me .env file banao aur usme GEMINI_API_KEY=... likho.')
-    parts = [{'text': prompt}]
+        raise AIError('OpenAI key set nahi hai. Project folder me .env file ya Vercel Environment Variables me OPENAI_API_KEY=... likho.')
+    content = [{'type': 'text', 'text': prompt}]
     for p in image_paths:
-        parts.append({'inline_data': {'mime_type': 'image/jpeg', 'data': base64.b64encode(open(p, 'rb').read()).decode()}})
-    body = {'contents': [{'parts': parts}], 'generationConfig': {'temperature': 0, 'responseMimeType': 'application/json', 'maxOutputTokens': 32768}}
-    models = [os.environ.get('GEMINI_MODEL', '').strip() or DEFAULT_MODEL] + FALLBACKS
+        b64 = base64.b64encode(open(p, 'rb').read()).decode()
+        content.append({'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,' + b64, 'detail': 'high'}})
+
+    first_model = os.environ.get('OPENAI_MODEL', '').strip() or DEFAULT_MODEL
+    models = [first_model] + [m for m in FALLBACKS if m != first_model]
     last, j, busy, limit = '', None, False, False
-    for rnd in range(4):
+
+    for rnd in range(3):
         busy = False
         for m in models:
+            body = {
+                'model': m,
+                'temperature': 0,
+                'response_format': {'type': 'json_object'},
+                'max_tokens': 4096,
+                'messages': [{'role': 'user', 'content': content}],
+            }
             try:
-                j = _post(m, body, key)
+                j = _post(body, key)
                 break
             except urllib.error.HTTPError as e:
                 try: msg = json.load(e).get('error', {}).get('message', '')
                 except Exception: msg = ''
                 last = '%s (model %s, code %s)' % (msg or 'API error', m, e.code)
-                if e.code in (400, 403) and 'API key' in msg:
-                    raise AIError('Gemini key galat hai ya chalu nahi hai: ' + msg)
+                if e.code in (401, 403):
+                    raise AIError('OpenAI API key galat hai ya active nahi hai: ' + msg)
                 if e.code == 404:
                     continue
                 if e.code == 429:
                     limit = True; continue
                 if e.code in (500, 502, 503, 504):
                     busy = True; continue
-                raise AIError('Gemini error: ' + last)
+                raise AIError('OpenAI error: ' + last)
             except (urllib.error.URLError, TimeoutError, OSError) as e:
                 busy = True; last = 'network: %s' % getattr(e, 'reason', e); continue
         if j is not None or not busy:
             break
-        time.sleep(4 * (rnd + 1))
+        time.sleep(3 * (rnd + 1))
+
     if j is None:
         if busy:
-            raise AIError('Gemini abhi bahut busy hai (high demand). Kuch der baad dobara try karo. Last: ' + last)
+            raise AIError('OpenAI server abhi busy hai. Kuch der baad dobara try karo. Last: ' + last)
         if limit:
-            raise AIError('Gemini ki free limit poori ho gayi, thodi der baad try karo.')
-        raise AIError('Koi Gemini model nahi mila. .env me GEMINI_MODEL sahi naam se likho. Last error: ' + last)
-    text = ''.join(pt.get('text', '') for pt in (j.get('candidates') or [{}])[0].get('content', {}).get('parts', []))
+            raise AIError('OpenAI ki limit / billing quota poori ho gayi hai. Billing check karo. Last: ' + last)
+        raise AIError('OpenAI model nahi mila. OPENAI_MODEL sahi naam se likho. Last: ' + last)
+
+    text = ((j.get('choices') or [{}])[0].get('message') or {}).get('content') or ''
     if not text.strip():
-        raise AIError('Gemini ne khali jawab diya, dobara try karo (photo saaf aur seedhi lo).')
+        raise AIError('OpenAI ne khali jawab diya, dobara try karo (photo saaf aur seedhi lo).')
     text = re.sub(r'^```(?:json)?|```$', '', text.strip(), flags=re.M).strip()
     try:
         return json.loads(text)
@@ -91,7 +107,7 @@ def call(prompt, image_paths):
         if m:
             try: return json.loads(m.group(0))
             except ValueError: pass
-    raise AIError('Gemini ka jawab samajh nahi aaya, dobara try karo.')
+    raise AIError('OpenAI ka jawab samajh nahi aaya, dobara try karo.')
 
 
 def read_students(images, fields=None):
@@ -139,82 +155,111 @@ def read_marks(images, cls, cols):
     return out
 
 
-def _parse_box(box):
+def _parse_box(box, pad=0.0):
     if not (isinstance(box, list) and len(box) == 4):
         return None
     try:
         y0, x0, y1, x1 = [float(x) for x in box]
         if y1 <= y0 or x1 <= x0:
             return None
-        # Thoda sa margin jodo taaki gol logo / crest ke kinare na katein
-        return [max(0.0, y0 - 8.0), max(0.0, x0 - 8.0), min(1000.0, y1 + 8.0), min(1000.0, x1 + 8.0)]
+        return [max(0.0, y0 - pad), max(0.0, x0 - pad), min(1000.0, y1 + pad), min(1000.0, x1 + pad)]
     except (TypeError, ValueError):
         return None
 
 
-def crop_logo(image_path, box, out_path):
-    """Photo se logo box kaat kar high-quality image save karta hai."""
+def _hex(val, default):
+    s = str(val or '').strip()
+    return s if re.fullmatch(r'#[0-9a-fA-F]{6}', s) else default
+
+
+def crop_region(image_path, box, out_path, trim_white=True, max_w=1600, quality=92):
+    """Photo se exact region kaat kar crisp JPEG save karta hai."""
     if not box or not os.path.exists(image_path):
         return False
     try:
-        from PIL import Image
+        from PIL import Image, ImageChops
         im = Image.open(image_path).convert('RGB')
         w, h = im.size
         y0, x0, y1, x1 = box
-        crop_area = (
-            max(0, int(x0 * w / 1000)),
-            max(0, int(y0 * h / 1000)),
-            min(w, int(x1 * w / 1000)),
-            min(h, int(y1 * h / 1000)),
-        )
-        if crop_area[2] - crop_area[0] > 16 and crop_area[3] - crop_area[1] > 16:
-            im.crop(crop_area).save(out_path, quality=94)
-            return True
+        c0 = (max(0, int(x0 * w / 1000)), max(0, int(y0 * h / 1000)),
+              min(w, int(x1 * w / 1000)), min(h, int(y1 * h / 1000)))
+        if c0[2] - c0[0] < 16 or c0[3] - c0[1] < 16:
+            return False
+        cropped = im.crop(c0)
+        if trim_white:
+            bg = Image.new('RGB', cropped.size, (255, 255, 255))
+            diff = ImageChops.difference(cropped, bg).convert('L').point(lambda px: 255 if px > 18 else 0)
+            bb = diff.getbbox()
+            if bb:
+                pad = 4
+                cropped = cropped.crop((
+                    max(0, bb[0] - pad), max(0, bb[1] - pad),
+                    min(cropped.width, bb[2] + pad), min(cropped.height, bb[3] + pad)
+                ))
+        if cropped.width > max_w:
+            nh = max(1, int(cropped.height * max_w / cropped.width))
+            cropped = cropped.resize((max_w, nh), Image.LANCZOS)
+        cropped.save(out_path, format='JPEG', quality=quality, optimize=True)
+        return True
     except Exception:
-        pass
-    return False
+        return False
+
+
+def crop_logo(image_path, box, out_path):
+    """Photo se school logo kaat kar save karta hai."""
+    return crop_region(image_path, box, out_path, trim_white=True, max_w=500, quality=94)
 
 
 def read_format(images, field_defs):
-    """Uploaded result card photo/PDF ko template ki tarah padhta hai:
-    school name, logos, subjects, marks columns, layout structure aur exact visual design copy karta hai."""
+    """Uploaded result card photo/PDF ko SAME-TO-SAME template ki tarah padhta hai."""
     fl = '\n'.join('  "%s": %s' % (k, l) for k, l in field_defs)
     prompt = (
-        "Ye ek school ke Result Card / Progress Report / Marksheet ki photo hai. Is photo ko ek TEMPLATE ki tarah analyze karo "
-        "taaki naya result PDF bilkul isi photo ke design, header, logo, school name, colors aur table layout jaisa bane.\n"
-        "Jo likha/chhapa hai wahi exact padho, apni taraf se kuch mat banao:\n"
-        "1. school_name: Top header me likha school ka main naam exact copy karo (chahe outline, shadow ya stylish font me ho). "
-        "Agar header me school ka naam dikh raha hai to kabhi khali mat chhodo.\n"
-        "2. subtitle: School ke naam ke neeche chhoti tagline / board / medium line (jaise 'An English Medium School Based On CBSE...'), na ho to \"\".\n"
-        "3. address: Header me school ka address, website ya phone line ho to (jaise 'VISIT: www...' ya city/pin), na ho to \"\".\n"
-        "4. exam: Exam ka naam (jaise 'Half Yearly Examination 2020-2021'; na dikhe to \"\"). class: Class (jaise '5', '8', 'UKG'; na dikhe to \"\").\n"
-        "5. logo_box: Top header ke LEFT side me jo school logo / emblem / round seal / badge hai uska exact bounding box "
-        "[ymin, xmin, ymax, xmax] 0 se 1000 ke scale par do (poora logo cover ho). Logo na ho to null.\n"
-        "6. logo2_box: Agar top header ke RIGHT side me bhi koi dusra logo / crest / shield hai to uska box [ymin, xmin, ymax, xmax] 0-1000 scale par do, warna null.\n"
-        "7. components: Marks table ke main exam columns ke naam left se right (jaise ['UNIT TEST', 'HALF YEARLY'] ya ['Theory', 'Practical']). "
+        "Ye ek school ke Result Card / Progress Report / Marksheet ki photo hai. Hume bilkul SAME-TO-SAME is card jaisa "
+        "result PDF banana hai (same header banner, logos, school name style, outer frame, colors, aur table layout).\n"
+        "Jo card par dikh raha hai wahi exact nikalo, kuch bhi guess karke mat badlo:\n"
+        "1. school_name: Top header me chhapa school ka main naam exact copy karo.\n"
+        "2. subtitle: School naam ke neeche chhoti tagline / board line, na ho to \"\".\n"
+        "3. address: Header me address / website / phone line ho to, na ho to \"\".\n"
+        "4. exam: Exam ka naam (na dikhe to \"\"). class: Class (jaise '5', '8', 'UKG'; na dikhe to \"\").\n"
+        "5. Visual Bounding Boxes (0 se 1000 scale par [ymin, xmin, ymax, xmax]):\n"
+        "   - header_box: Top school header ka POORA banner box (left logo, school name, subtitle, address/website, right logo, aur neeche divider line shamil karte hue, outer page border chhodkar aur Exam title se upar khatam).\n"
+        "   - logo_box: Left side ke school logo / emblem ka exact box. Na ho to null.\n"
+        "   - logo2_box: Right side me dusra logo / crest ho to uska exact box. Na ho to null.\n"
+        "   - notice_box: Bottom-right side me koi extra bordered notice/admission box hai to uska box, warna null.\n"
+        "   - footer_box: Neeche koi 'Disclaimer' ya 'Instructions' wala bordered box hai to uska box, warna null.\n"
+        "6. components: Marks table ke main exam columns ke naam left se right (jaise ['UNIT TEST', 'HALF YEARLY']). "
         "'Max Marks', 'Marks Obt.', 'Total', 'Grand Total', 'Grade', 'Percentage', 'Rank', 'Subject' ko components me mat daalo.\n"
-        "8. subjects: Har subject ka exact naam (upar se neeche order me) aur har component ke max marks (number). "
-        "Max marks alag column me ho ya '17/20' me ho wahan se nikalo.\n"
-        "9. coareas: Co-scholastic / activity areas ke naam (jaise ['Discipline', 'Listening Skill', ...]). Na ho to [].\n"
-        "10. student_fields: Student ki details me se kaun si card par hain — sirf in keys me se chuno:\n%s\n"
-        "(Student Name aur Roll No ko is list me mat daalo.)\n"
-        "11. show_rank: Card par Rank hai to true. show_remarks: Remarks box/line hai to true.\n"
-        "12. design: Photo ke visual template ko clone karne ke liye exact style nikalo:\n"
-        "   - template: in 5 me se sabse milta-julta base style chuno: 'modern' (colored header band), 'classic' (colored border frame), "
-        "'minimal' (clean white header with line), 'formal' (double border), 'coaching' (bold orange/accent frame).\n"
-        "   - accent: Card ka primary main rang hex code me (jaise '#dc2626' red, '#1a3c78' blue, '#15803d' green, '#4f46e5' indigo, '#e65100' orange).\n"
-        "   - sub_accent: Subtitle/tagline ka rang hex code me (jaise '#15803d' green), agar alag nahi hai to accent wala hi hex code.\n"
-        "   - band: true agar school name ke peeche dark/coloured solid background box ya patti hai, false agar safed/light background par coloured text hai.\n"
-        "   - border: 'double' agar page ke charo taraf double border line hai, 'thick' agar single border frame hai, 'none' agar page border nahi hai.\n"
-        "   - rule: true agar header ke neeche colored horizontal line hai, warna false.\n"
-        "   - font: 'Times' agar serif/formal font hai, 'Helvetica' agar clean sans-serif font hai.\n"
-        "   - split_cols: true agar har exam component ke neeche 2 alag sub-columns ('Max Marks' aur 'Marks Obt.') bane hain, false agar ek hi column me marks hain.\n"
-        "   - boxed_info: true agar Student Name / Father's Name / Student ID ek bordered table bar ke andar hain, false agar bina border ke.\n"
-        "   - bottom_split: true agar Co-Scholastic table LEFT side me aur Result/Percentage/Rank table RIGHT side me aamne-saamne hain, false agar upar-neeche hain.\n"
-        'Sirf JSON do: {"school_name":"","subtitle":"","address":"","exam":"","class":"","logo_box":null,"logo2_box":null,'
+        "7. subjects: Har subject ka exact naam aur har component ke max marks (number).\n"
+        "8. coareas: Co-scholastic areas ke naam. Na ho to [].\n"
+        "9. student_fields: Card par dikhne wali student details — sirf in keys me se chuno:\n%s\n"
+        "(Student Name aur Roll No is list me mat daalo.)\n"
+        "10. show_rank: Card par Rank hai to true. show_remarks: Remarks box/line hai to true.\n"
+        "11. design: Card ke EXACT frame, colors aur layout nikalo:\n"
+        "   - page_border: 'double', 'thick', 'thin', ya 'none'.\n"
+        "   - page_border_color: Outer page border line ka ASLI hex rang.\n"
+        "   - accent: Exam title / Progress Report heading ka primary hex rang.\n"
+        "   - sub_accent: Subtitle/tagline ka hex rang, warna accent jaisa.\n"
+        "   - table_head_bg: Marks table ke header row ka ASLI background hex rang.\n"
+        "   - table_head_fg: Marks table ke header text ka hex rang.\n"
+        "   - grid_color: Table lines ka hex rang.\n"
+        "   - remark_color: Remarks ke text ka hex rang.\n"
+        "   - band: true agar school name ke peeche solid colored header patti hai, false agar safed background hai.\n"
+        "   - rule: true agar header ke neeche colored divider line hai, warna false.\n"
+        "   - exam_underline: true agar 'PROGRESS REPORT - CLASS ...' underlined hai, warna false.\n"
+        "   - font: 'Times' agar serif font hai, 'Helvetica' agar clean sans-serif font hai.\n"
+        "   - split_cols: true agar har exam component ke neeche 2 alag sub-columns ('Max Marks' aur 'Marks Obt.') bane hain, warna false.\n"
+        "   - boxed_info: true agar Student Details ek bordered horizontal table box me hain, warna false.\n"
+        "   - bottom_split: true agar Co-Scholastic table LEFT side me aur Result/Percentage/Rank table RIGHT side me hain, warna false.\n"
+        "   - show_grade_col: true agar marks table ke right end me 'Grade' column bana hai, warna false.\n"
+        "   - show_signatures: true agar card par Teacher / Parent / Principal ke signature lines hain, warna false.\n"
+        'Sirf JSON do: {"school_name":"","subtitle":"","address":"","exam":"","class":"",'
+        '"header_box":[6,8,132,992],"logo_box":null,"logo2_box":null,"notice_box":null,"footer_box":null,'
         '"components":["UNIT TEST","HALF YEARLY"],"subjects":[{"name":"ENGLISH","max":{"UNIT TEST":20,"HALF YEARLY":25}}],'
         '"coareas":[],"student_fields":["father","sid"],"show_rank":true,"show_remarks":true,'
-        '"design":{"template":"classic","accent":"#dc2626","sub_accent":"#15803d","band":false,"border":"thick","rule":true,"font":"Helvetica","split_cols":true,"boxed_info":true,"bottom_split":true}}'
+        '"design":{"page_border":"thin","page_border_color":"#444444","accent":"#b91c1c","sub_accent":"#15803d",'
+        '"table_head_bg":"#ffffff","table_head_fg":"#000000","grid_color":"#222222","remark_color":"#1d4ed8",'
+        '"band":false,"rule":true,"exam_underline":true,"font":"Helvetica","split_cols":true,"boxed_info":true,'
+        '"bottom_split":true,"show_grade_col":false,"show_signatures":false}}'
     ) % fl
     j = call(prompt, images)
     keys = {k for k, _ in field_defs}
@@ -235,37 +280,50 @@ def read_format(images, field_defs):
                 mx[c] = v
         if nm: subs.append({'name': nm, 'max': mx})
 
-    logo_box = _parse_box(j.get('logo_box'))
-    logo2_box = _parse_box(j.get('logo2_box'))
-    # Agar sirf right side me logo mila aur left me nahi, to use primary logo bana do
+    header_box = _parse_box(j.get('header_box'), pad=0.0)
+    logo_box = _parse_box(j.get('logo_box'), pad=6.0)
+    logo2_box = _parse_box(j.get('logo2_box'), pad=6.0)
+    notice_box = _parse_box(j.get('notice_box'), pad=2.0)
+    footer_box = _parse_box(j.get('footer_box'), pad=2.0)
+
     if not logo_box and logo2_box:
         logo_box, logo2_box = logo2_box, None
 
     des = j.get('design') if isinstance(j.get('design'), dict) else {}
-    accent = str(des.get('accent') or '#4f46e5').strip()
-    if not re.fullmatch(r'#[0-9a-fA-F]{6}', accent):
-        accent = '#4f46e5'
-    sub_accent = str(des.get('sub_accent') or accent).strip()
-    if not re.fullmatch(r'#[0-9a-fA-F]{6}', sub_accent):
-        sub_accent = accent
-    bdr = des.get('border') if des.get('border') in ('none', 'thick', 'double') else 'none'
+    accent = _hex(des.get('accent'), '#4f46e5')
+    sub_accent = _hex(des.get('sub_accent'), accent)
+    page_border = des.get('page_border') if des.get('page_border') in ('none', 'thin', 'thick', 'double') else (
+        des.get('border') if des.get('border') in ('none', 'thin', 'thick', 'double') else 'thin'
+    )
+    page_border_color = _hex(des.get('page_border_color'), '#444444' if page_border == 'thin' else accent)
+    table_head_bg = _hex(des.get('table_head_bg'), '#ffffff' if des.get('split_cols') else accent)
+    table_head_fg = _hex(des.get('table_head_fg'), '#000000' if table_head_bg.lower() in ('#ffffff', '#f8fafc', '#f3f4f6', '#eeeeee', '#e8e8e8', '#f5f5f5') else '#ffffff')
+    grid_color = _hex(des.get('grid_color'), '#222222')
+    remark_color = _hex(des.get('remark_color'), '#111111')
     fnt = 'Times' if des.get('font') == 'Times' else 'Helvetica'
-    tpl = des.get('template') if des.get('template') in ('modern', 'classic', 'minimal', 'formal', 'coaching') else 'modern'
     subtitle = str(j.get('subtitle') or '').strip()
 
     design = {
-        'label': 'Auto-matched (%s, %s)' % (accent, 'Split Max/Obt' if des.get('split_cols') else bdr),
-        'template': tpl,
+        'label': 'Exact Clone (%s)' % ('Split Max/Obt' if des.get('split_cols') else page_border),
         'accent': accent,
         'sub_accent': sub_accent,
         'subtitle': subtitle,
+        'border': page_border,
+        'page_border': page_border,
+        'page_border_color': page_border_color,
+        'table_head_bg': table_head_bg,
+        'table_head_fg': table_head_fg,
+        'grid_color': grid_color,
+        'remark_color': remark_color,
         'band': bool(des.get('band')),
-        'border': bdr,
         'rule': bool(des.get('rule')),
+        'exam_underline': bool(des.get('exam_underline', True)),
         'font': fnt,
         'split_cols': bool(des.get('split_cols')),
         'boxed_info': bool(des.get('boxed_info')),
         'bottom_split': bool(des.get('bottom_split')),
+        'show_grade_col': bool(des.get('show_grade_col', not des.get('split_cols'))),
+        'show_signatures': bool(des.get('show_signatures', not bool(notice_box or footer_box))),
     }
     return {
         'school_name': str(j.get('school_name') or '').strip(),
@@ -279,8 +337,10 @@ def read_format(images, field_defs):
         'fields': [k for k in (j.get('student_fields') or []) if k in keys],
         'show_rank': bool(j.get('show_rank')),
         'show_remarks': bool(j.get('show_remarks')),
+        'header_box': header_box,
         'logo_box': logo_box,
         'logo2_box': logo2_box,
-        'template': tpl,
+        'notice_box': notice_box,
+        'footer_box': footer_box,
         'design': design,
     }
