@@ -338,20 +338,19 @@ def setup_scan():
         fmt = ai.read_format([os.path.join(UP, i) for i in imgs], [(f[0], f[1]) for f in OPTIONAL_FIELDS])
         if not fmt['subjects'] and not fmt['components']:
             raise ai.AIError('Is photo se result ka format samajh nahi aaya. Poora result card, seedha aur saaf photo / PDF do.')
-        def _crop_box(b, suffix):
-            if not b: return None
-            try:
-                from PIL import Image
-                im = Image.open(os.path.join(UP, imgs[0])); w, h = im.size; y0, x0, y1, x1 = b
-                box = (max(0, int(x0 * w / 1000)), max(0, int(y0 * h / 1000)), min(w, int(x1 * w / 1000)), min(h, int(y1 * h / 1000)))
-                if box[2] - box[0] > 20 and box[3] - box[1] > 20:
-                    nm = '%s_%d.jpg' % (tmp, suffix); im.crop(box).save(os.path.join(UP, nm), quality=92); storage.put(os.path.join(UP, nm))
-                    return nm
-            except Exception:
-                pass
-            return None
-        fmt['logo'] = _crop_box(fmt.get('logo_box'), 9)
-        fmt['logo2'] = _crop_box(fmt.get('logo2_box'), 8)
+        src_img = os.path.join(UP, imgs[0])
+        logo = '%s_9.jpg' % tmp
+        if ai.crop_logo(src_img, fmt.get('logo_box'), os.path.join(UP, logo)):
+            storage.put(os.path.join(UP, logo))
+        else:
+            logo = None
+        logo2 = '%s_8.jpg' % tmp
+        if ai.crop_logo(src_img, fmt.get('logo2_box'), os.path.join(UP, logo2)):
+            storage.put(os.path.join(UP, logo2))
+        else:
+            logo2 = None
+        fmt['logo'] = logo
+        fmt['logo2'] = logo2
         did = new_draft('format', '', '', fmt, imgs)
     except ai.AIError as e:
         flash(str(e), 'aierr'); return back
@@ -388,16 +387,24 @@ def setup_apply():
                 return redirect(url_for('setup_review', draft=request.form.get('draft')))
         session.pop('_flashes', None)
         d = get_draft(request.form.get('draft'), 'format', '')
-        if d and request.form.get('use_logo') and d['payload'].get('logo'):
-            try:
-                from PIL import Image
-                Image.open(storage.ensure(os.path.join(UP, d['payload']['logo']))).convert('RGBA').save(os.path.join(DATA, 'logo.png')); storage.put(os.path.join(DATA, 'logo.png')); set_S('logo', 'logo.png')
-                if d['payload'].get('logo2'):
-                    Image.open(storage.ensure(os.path.join(UP, d['payload']['logo2']))).convert('RGBA').save(os.path.join(DATA, 'logo2.png')); storage.put(os.path.join(DATA, 'logo2.png')); set_S('logo2', 'logo2.png')
-                else:
-                    set_S('logo2', '')
-                commit()
-            except Exception: pass
+        if d:
+            if d['payload'].get('template'):
+                set_S('template', d['payload']['template'])
+            if request.form.get('use_logo') and d['payload'].get('logo'):
+                try:
+                    from PIL import Image
+                    Image.open(storage.ensure(os.path.join(UP, d['payload']['logo']))).convert('RGBA').save(os.path.join(DATA, 'logo.png'))
+                    storage.put(os.path.join(DATA, 'logo.png'))
+                    set_S('logo', 'logo.png')
+                    if d['payload'].get('logo2'):
+                        Image.open(storage.ensure(os.path.join(UP, d['payload']['logo2']))).convert('RGBA').save(os.path.join(DATA, 'logo2.png'))
+                        storage.put(os.path.join(DATA, 'logo2.png'))
+                        set_S('logo2', 'logo2.png')
+                    else:
+                        set_S('logo2', '')
+                except Exception:
+                    pass
+            commit()
         flash('Result format aur design save ho gaya — school, subjects, marks columns, classes sab set. Ab Students / Marks page isi ke hisab se kaam karenge.')
         return redirect(url_for('home'))
     except Exception as e:
