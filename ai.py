@@ -50,7 +50,7 @@ def call(prompt, image_paths):
     body = {'contents': [{'parts': parts}], 'generationConfig': {'temperature': 0, 'responseMimeType': 'application/json', 'maxOutputTokens': 32768}}
     models = [os.environ.get('GEMINI_MODEL', '').strip() or DEFAULT_MODEL] + FALLBACKS
     last, j, busy, limit = '', None, False, False
-    for rnd in range(4):                     # server busy ho to thodi der ruk ke dobara try (max 4 round)
+    for rnd in range(4):
         busy = False
         for m in models:
             try:
@@ -62,11 +62,11 @@ def call(prompt, image_paths):
                 last = '%s (model %s, code %s)' % (msg or 'API error', m, e.code)
                 if e.code in (400, 403) and 'API key' in msg:
                     raise AIError('Gemini key galat hai ya chalu nahi hai: ' + msg)
-                if e.code == 404:            # model naam nahi mila -> agla try karo
+                if e.code == 404:
                     continue
-                if e.code == 429:            # is model ki limit poori -> agla model
+                if e.code == 429:
                     limit = True; continue
-                if e.code in (500, 502, 503, 504):   # busy / temporary -> agla model, phir dobara
+                if e.code in (500, 502, 503, 504):
                     busy = True; continue
                 raise AIError('Gemini error: ' + last)
             except (urllib.error.URLError, TimeoutError, OSError) as e:
@@ -139,31 +139,48 @@ def read_marks(images, cls, cols):
     return out
 
 
+def _parse_box(box):
+    if not (isinstance(box, list) and len(box) == 4):
+        return None
+    try:
+        vals = [float(x) for x in box]
+        return vals if (vals[2] > vals[0] and vals[3] > vals[1]) else None
+    except (TypeError, ValueError):
+        return None
+
+
 def read_format(images, field_defs):
-    """School ke result card / report card (photo ya PDF) se poora format aur visual design padhta hai."""
+    """School ke result card / report card (photo ya PDF) se poora format, layout structure aur visual design padhta hai."""
     fl = '\n'.join('  "%s": %s' % (k, l) for k, l in field_defs)
     prompt = (
         "Ye ek school ke Result Card / Progress Report / Marksheet ki photo hai (khali format ho sakta hai ya bhara hua). "
-        "Isse school ka poora result format AUR visual design nikalo. Jo likha/chhapa hai wahi padho, apni taraf se kuch mat banao.\n"
-        "1. school_name, address (school ke header se), exam (jaise 'Half Yearly Exam 2026-27'; na dikhe to \"\"), class (jaise '5' ya 'UKG'; na dikhe to \"\").\n"
-        "2. Marks table: components = marks ke columns ke naam left se right (jaise Unit Test, Half Yearly, Notebook, Theory, Practical). "
-        "Agar sirf ek hi marks column ho to ek hi naam do (jaise 'Marks'). 'Total', 'Grade', 'Percentage', 'Rank', 'Subject' columns components nahi hain, unhe mat do.\n"
-        "3. subjects: har subject ka naam aur har component ke max marks (number). Max marks seedha na dikhe to 'obtained/max' jaise 17/20 se nikalo; "
-        "jis subject me wo column na ho (ya '-' ho) us component ko chhod do. Max marks bilkul pata na ho to 100 mat likho, 0 do.\n"
-        "4. coareas: co-scholastic / activity ke areas jinka grade milta hai (Discipline, Drawing, Reading...). Na ho to [].\n"
-        "5. student_fields: student ki details me se kaun si card par hain — sirf in keys me se chuno:\n%s\n"
+        "Isse school ka poora result format, table structure AUR visual design bilkul exact nikalo. Jo likha/chhapa hai wahi padho.\n"
+        "1. school_name: school ka main naam. subtitle: school ke naam ke neeche chhoti tagline/board line (jaise 'An English Medium School...'), na ho to \"\".\n"
+        "2. address: school ka address ya website/contact line header me ho to (jaise 'VISIT: www...'), na ho to \"\".\n"
+        "3. exam: exam ka naam (jaise 'Half Yearly Examination 2020-2021'; na dikhe to \"\"). class: class (jaise '5' ya '8' ya 'UKG'; na dikhe to \"\").\n"
+        "4. Marks table: components = main exam columns ke naam left se right (jaise ['UNIT TEST', 'HALF YEARLY']). "
+        "'Max Marks', 'Marks Obt.', 'Total', 'Grand Total', 'Grade', 'Percentage', 'Rank', 'Subject' ko components me mat daalo.\n"
+        "5. subjects: har subject ka naam (exact order me) aur har component ke max marks (number). Max marks alag column me ho ya '17/20' me ho wahan se lo.\n"
+        "6. coareas: co-scholastic / activity ke areas ke naam (jaise ['Discipline', 'Listening Skill', ...]). Na ho to [].\n"
+        "7. student_fields: student ki details me se kaun si card par hain — sirf in keys me se chuno:\n%s\n"
         "(Student Name aur Roll No ko is list me mat daalo.)\n"
-        "6. show_rank: card par Rank hai to true. show_remarks: Remarks/Teacher's remark hai to true.\n"
-        "7. logo_box: school ke logo ka box [ymin, xmin, ymax, xmax] 0 se 1000 ke scale par (pehli photo me). Logo na ho to null.\n"
-        "8. design: card ka visual look nikalo:\n"
-        "   - accent: card ka main rang hex code me (jaise '#4f46e5', '#1a3c78', '#b91c1c', '#15803d', '#111111').\n"
-        "   - band: true agar school name ke peeche dark/coloured header box ya patti hai, false agar safed background par text hai.\n"
-        "   - border: 'double' agar page ke charo taraf double border line hai, 'thick' agar moti single border line hai, 'none' agar page border nahi hai.\n"
-        "   - rule: true agar header ke neeche ek horizontal line hai aur border 'none' hai, warna false.\n"
-        "   - font: 'Times' agar serif/formal font hai, 'Helvetica' agar clean sans-serif font hai.\n"
-        'Sirf JSON do: {"school_name":"","address":"","exam":"","class":"","components":["Unit Test"],'
-        '"subjects":[{"name":"Hindi","max":{"Unit Test":20}}],"coareas":[],"student_fields":["father"],"show_rank":true,"show_remarks":true,"logo_box":null,'
-        '"design":{"accent":"#4f46e5","band":true,"border":"none","rule":false,"font":"Helvetica"}}'
+        "8. show_rank: card par Rank hai to true. show_remarks: Remarks box/line hai to true.\n"
+        "9. logo_box: left side ke school logo ka box [ymin, xmin, ymax, xmax] 0-1000 scale par (na ho to null).\n"
+        "   logo2_box: agar right side me bhi dusra logo/emblem/crest hai to uska box [ymin, xmin, ymax, xmax] 0-1000 scale par, warna null.\n"
+        "10. design: card ka EXACT layout aur visual style nikalo:\n"
+        "   - accent: card ka primary rang hex code me (jaise '#dc2626' red, '#1a3c78' blue, '#15803d' green, '#4f46e5' indigo).\n"
+        "   - sub_accent: secondary rang hex code me agar subtitle/tagline alag rang me hai (jaise '#15803d' green), warna accent jaisa.\n"
+        "   - band: true agar school name ke peeche dark/coloured solid background box hai, false agar safed background par coloured text hai.\n"
+        "   - border: 'double' agar charo taraf double border line hai, 'thick' agar single border frame hai, 'none' agar border nahi hai.\n"
+        "   - rule: true agar header ke neeche colored horizontal line hai, warna false.\n"
+        "   - font: 'Times' agar serif font hai, 'Helvetica' agar clean sans-serif font hai.\n"
+        "   - split_cols: true agar har exam component ke neeche 2 alag sub-columns ('Max Marks' aur 'Marks Obt.') bane hain, false agar ek hi column me marks likhe hain.\n"
+        "   - boxed_info: true agar Student Name / Father's Name / Student ID ek bordered table bar ke andar likhe hain, false agar bina border ke.\n"
+        "   - bottom_split: true agar Co-Scholastic table LEFT side me aur Result/Percentage/Rank table RIGHT side me aamne-saamne hain, false agar upar-neeche hain.\n"
+        'Sirf JSON do: {"school_name":"","subtitle":"","address":"","exam":"","class":"","components":["UNIT TEST","HALF YEARLY"],'
+        '"subjects":[{"name":"ENGLISH","max":{"UNIT TEST":20,"HALF YEARLY":25}}],"coareas":[],"student_fields":["father","sid"],'
+        '"show_rank":true,"show_remarks":true,"logo_box":null,"logo2_box":null,'
+        '"design":{"accent":"#dc2626","sub_accent":"#15803d","band":false,"border":"thick","rule":true,"font":"Helvetica","split_cols":true,"boxed_info":true,"bottom_split":true}}'
     ) % fl
     j = call(prompt, images)
     keys = {k for k, _ in field_defs}
@@ -183,32 +200,43 @@ def read_format(images, field_defs):
                 if c not in comps: comps.append(c)
                 mx[c] = v
         if nm: subs.append({'name': nm, 'max': mx})
-    box = j.get('logo_box')
-    if not (isinstance(box, list) and len(box) == 4):
-        box = None
-    else:
-        try: box = [float(x) for x in box]
-        except (TypeError, ValueError): box = None
+
     des = j.get('design') if isinstance(j.get('design'), dict) else {}
     accent = str(des.get('accent') or '#4f46e5').strip()
     if not re.fullmatch(r'#[0-9a-fA-F]{6}', accent):
         accent = '#4f46e5'
+    sub_accent = str(des.get('sub_accent') or accent).strip()
+    if not re.fullmatch(r'#[0-9a-fA-F]{6}', sub_accent):
+        sub_accent = accent
     bdr = des.get('border') if des.get('border') in ('none', 'thick', 'double') else 'none'
     fnt = 'Times' if des.get('font') == 'Times' else 'Helvetica'
+
     design = {
-        'label': 'Auto-matched (%s, %s border)' % (accent, bdr),
+        'label': 'Auto-matched (%s, %s)' % (accent, 'Split Max/Obt' if des.get('split_cols') else bdr),
         'accent': accent,
+        'sub_accent': sub_accent,
+        'subtitle': str(j.get('subtitle') or '').strip(),
         'band': bool(des.get('band')),
         'border': bdr,
         'rule': bool(des.get('rule')),
         'font': fnt,
+        'split_cols': bool(des.get('split_cols')),
+        'boxed_info': bool(des.get('boxed_info')),
+        'bottom_split': bool(des.get('bottom_split')),
     }
     return {
-        'school_name': str(j.get('school_name') or '').strip(), 'address': str(j.get('address') or '').strip(),
-        'exam': str(j.get('exam') or '').strip(), 'class': str(j.get('class') or '').strip(),
-        'components': comps, 'subjects': subs,
+        'school_name': str(j.get('school_name') or '').strip(),
+        'subtitle': str(j.get('subtitle') or '').strip(),
+        'address': str(j.get('address') or '').strip(),
+        'exam': str(j.get('exam') or '').strip(),
+        'class': str(j.get('class') or '').strip(),
+        'components': comps,
+        'subjects': subs,
         'coareas': [str(x).strip() for x in (j.get('coareas') or []) if str(x).strip()],
         'fields': [k for k in (j.get('student_fields') or []) if k in keys],
-        'show_rank': bool(j.get('show_rank')), 'show_remarks': bool(j.get('show_remarks')), 'logo_box': box,
+        'show_rank': bool(j.get('show_rank')),
+        'show_remarks': bool(j.get('show_remarks')),
+        'logo_box': _parse_box(j.get('logo_box')),
+        'logo2_box': _parse_box(j.get('logo2_box')),
         'design': design,
     }

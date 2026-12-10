@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS marks(student_id INTEGER, exam TEXT, subject TEXT, co
 CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY, kind TEXT, class_name TEXT, exam TEXT, payload TEXT, images TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS extra(student_id INTEGER, exam TEXT, co TEXT, remark TEXT, PRIMARY KEY(student_id,exam));
 """
-DEFAULTS = {'school_name': 'My School', 'address': '', 'logo': '', 'template': 'modern', 'design': '',
+DEFAULTS = {'school_name': 'My School', 'address': '', 'logo': '', 'logo2': '', 'template': 'modern', 'design': '',
             'components': 'Unit Test,Half Yearly,Notebook', 'coareas': 'Discipline,Reading Skill,Writing Skill,Creative Thinking',
             'exam': 'Half Yearly Exam 2026-27', 'fields': 'father,mother,sid,dob', 'show_rank': '1', 'show_remarks': '1'}
 
@@ -149,8 +149,8 @@ def grade(p):
     return 'A+' if p >= 90 else 'A' if p >= 80 else 'B' if p >= 70 else 'C' if p >= 60 else 'D' if p >= 50 else 'E' if p >= 33 else 'F'
 
 def school():
-    logo = S('logo')
-    return {'name': S('school_name'), 'address': S('address'), 'logo': storage.ensure(os.path.join(DATA, logo)) if logo else None}
+    logo = S('logo'); logo2 = S('logo2')
+    return {'name': S('school_name'), 'address': S('address'), 'logo': storage.ensure(os.path.join(DATA, logo)) if logo else None, 'logo2': storage.ensure(os.path.join(DATA, logo2)) if logo2 else None}
 
 def flash_err(m): flash(m, 'err')
 
@@ -338,16 +338,20 @@ def setup_scan():
         fmt = ai.read_format([os.path.join(UP, i) for i in imgs], [(f[0], f[1]) for f in OPTIONAL_FIELDS])
         if not fmt['subjects'] and not fmt['components']:
             raise ai.AIError('Is photo se result ka format samajh nahi aaya. Poora result card, seedha aur saaf photo / PDF do.')
-        logo = None
-        if fmt['logo_box']:
+        def _crop_box(b, suffix):
+            if not b: return None
             try:
                 from PIL import Image
-                im = Image.open(os.path.join(UP, imgs[0])); w, h = im.size; y0, x0, y1, x1 = fmt['logo_box']
+                im = Image.open(os.path.join(UP, imgs[0])); w, h = im.size; y0, x0, y1, x1 = b
                 box = (max(0, int(x0 * w / 1000)), max(0, int(y0 * h / 1000)), min(w, int(x1 * w / 1000)), min(h, int(y1 * h / 1000)))
                 if box[2] - box[0] > 20 and box[3] - box[1] > 20:
-                    logo = '%s_9.jpg' % tmp; im.crop(box).save(os.path.join(UP, logo), quality=92); storage.put(os.path.join(UP, logo))
-            except Exception: logo = None
-        fmt['logo'] = logo
+                    nm = '%s_%d.jpg' % (tmp, suffix); im.crop(box).save(os.path.join(UP, nm), quality=92); storage.put(os.path.join(UP, nm))
+                    return nm
+            except Exception:
+                pass
+            return None
+        fmt['logo'] = _crop_box(fmt.get('logo_box'), 9)
+        fmt['logo2'] = _crop_box(fmt.get('logo2_box'), 8)
         did = new_draft('format', '', '', fmt, imgs)
     except ai.AIError as e:
         flash(str(e), 'aierr'); return back
@@ -380,14 +384,19 @@ def setup_apply():
     try:
         for a in ('school', 'setup', 'template'):
             r = setup_action(a)
-            if r:                                    # galti: flash ke sath wapas review par
+            if r:
                 return redirect(url_for('setup_review', draft=request.form.get('draft')))
         session.pop('_flashes', None)
         d = get_draft(request.form.get('draft'), 'format', '')
         if d and request.form.get('use_logo') and d['payload'].get('logo'):
             try:
                 from PIL import Image
-                Image.open(storage.ensure(os.path.join(UP, d['payload']['logo']))).convert('RGBA').save(os.path.join(DATA, 'logo.png')); storage.put(os.path.join(DATA, 'logo.png')); set_S('logo', 'logo.png'); commit()
+                Image.open(storage.ensure(os.path.join(UP, d['payload']['logo']))).convert('RGBA').save(os.path.join(DATA, 'logo.png')); storage.put(os.path.join(DATA, 'logo.png')); set_S('logo', 'logo.png')
+                if d['payload'].get('logo2'):
+                    Image.open(storage.ensure(os.path.join(UP, d['payload']['logo2']))).convert('RGBA').save(os.path.join(DATA, 'logo2.png')); storage.put(os.path.join(DATA, 'logo2.png')); set_S('logo2', 'logo2.png')
+                else:
+                    set_S('logo2', '')
+                commit()
             except Exception: pass
         flash('Result format aur design save ho gaya — school, subjects, marks columns, classes sab set. Ab Students / Marks page isi ke hisab se kaam karenge.')
         return redirect(url_for('home'))
