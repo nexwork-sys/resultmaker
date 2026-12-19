@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}{% endblock %} · {{ S('school_name') }}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head><body>
+<nav><a class="brand" href="{{ url_for('home') }}">{% if school_logo %}<img src="{{ url_for('logo') }}?v={{ school_logo }}">{% else %}<span class="lg">R</span>{% endif %}{{ S('school_name') }}</a>
+<div class="links">{% set ep = request.endpoint %}
+<a class="{{ 'on' if ep=='setup' }}" href="{{ url_for('setup') }}">1. School Setup</a>
+<a class="{{ 'on' if ep=='students' }}" href="{{ url_for('students') }}">2. Students</a>
+<a class="{{ 'on' if ep=='marks' }}" href="{{ url_for('marks') }}">3. Marks</a>
+<a class="{{ 'on' if ep=='results' }}" href="{{ url_for('results') }}">4. Results</a></div></nav>
+<main>{% for cat,m in get_flashed_messages(with_categories=true) %}{% if cat=='aierr' %}<div class="err">{{ m }}</div><div class="modal" id="aiModal"><div class="mbox"><div class="mico">🤖</div><h3>AI is time kaam nahi kar paya</h3><p>Aap table me seedha type karke bhi kaam chala sakte hain. Ya hamse baat karein, hum turant madad karenge.</p><a class="btn alt" href="tel:+918969371088">📞 Call Nexwork Tech: 8969371088</a><a class="btn gh" href="https://wa.me/918969371088" target="_blank">💬 WhatsApp</a><br><button class="gh" onclick="document.getElementById('aiModal').remove()">Band karo</button></div></div>{% else %}<div class="{{ 'err' if cat=='err' else 'ok' }}">{{ m }}</div>{% endif %}{% endfor %}
+{% block body %}{% endblock %}</main></body></html>

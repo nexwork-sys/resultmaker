@@ -1,0 +1,18 @@
+{% extends 'base.html' %}{% block title %}Home{% endblock %}{% block body %}
+<div class="hero"><h1>🎓 AI Result Maker</h1><p>Photo kheencho, AI marks padh lega, result card PDF minutes me ready. School ke liye bana — bina jhanjhat.</p>
+<form method="post" action="{{ url_for('demo') }}"><button class="btn">▶ Try Free Demo</button></form>
+<p style="margin:12px 0 0;font-size:14px">Ek click: demo school + students + marks khud load. Koi login nahi.</p></div>
+<div class="feat"><div><b>📸</b>Photo se marks</div><div><b>🧮</b>Rank, grade, pass/fail auto</div><div><b>📄</b>PDF result card</div><div><b>📊</b>Class summary Excel</div></div>
+<div class="by">Made by <a href="tel:+918969371088">Nexwork Tech</a> · 📞 8969371088 · Aapke school ke liye custom software banwane ke liye call karein</div>
+<div class="box"><h2>🏫 {{ S('school_name') }} — Result Maker</h2>
+<p class="sub">Bina login ke: School setup → Students → Marks → PDF result. Sab data is computer par <code>data/result.db</code> me save hota hai.</p>
+<div class="stat"><div><b>{{ ncl }}</b>Classes</div><div><b>{{ nst }}</b>Students</div><div><b>{{ nmk }}</b>Students ke marks aaye</div></div></div>
+<div class="steps">
+<a class="step" href="{{ url_for('setup') }}"><b class="n">1</b><h3>School Setup (Admin)</h3><div class="sub">School ka naam, logo, classes chuno, subjects + marks, result ka format.</div></a>
+<a class="step" href="{{ url_for('students') }}"><b class="n">2</b><h3>Students (Teacher)</h3><div class="sub">Form download (PDF) → haath se bharo → photo upload → AI padh ke save kare.</div></a>
+<a class="step" href="{{ url_for('marks') }}"><b class="n">3</b><h3>Marks (Teacher)</h3><div class="sub">Marks Sheet (PDF) download → haath se bharo → photo upload → AI padhe → check → save.</div></a>
+<a class="step" href="{{ url_for('results') }}"><b class="n">4</b><h3>Results</h3><div class="sub">Rank, grade, pass/fail aur PDF download (ek student ya poori class).</div></a></div>
+<div class="box" style="margin-top:16px"><h3>Pehli baar test karna hai?</h3><p class="sub">Demo data se pura flow ek click me dikh jayega (2 classes, 16 students, marks, logo).</p>
+<form method="post" action="{{ url_for('demo') }}" style="display:inline"><button class="alt">▶ Demo data load karo</button></form>
+<form method="post" action="{{ url_for('reset') }}" style="display:inline" onsubmit="return confirm('Sab data hat jayega. Pakka?')"><button class="del">Sab data saaf karo</button></form></div>
+{% endblock %}

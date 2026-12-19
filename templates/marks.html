@@ -1,0 +1,23 @@
+{% extends 'base.html' %}{% block title %}Marks{% endblock %}{% block body %}
+<div class="box"><h2>📝 Marks (Class Teacher)</h2>
+{% if not cl %}<div class="err">Pehle School Setup me class banao.</div>{% else %}
+<form method="get" class="row"><div style="max-width:200px"><label>Class</label><select name="class" onchange="this.form.submit()">{% for k in cl %}<option {{ 'selected' if k==cls }}>{{ k }}</option>{% endfor %}</select></div>
+<div><label>Exam ka naam</label><input name="exam" value="{{ exam }}" list="ex"><datalist id="ex">{% for e in exams %}<option value="{{ e }}">{% endfor %}</datalist></div><div style="flex:0"><button>Open</button></div></form>{% endif %}</div>
+{% if info %}
+<div class="box"><div class="stat"><div><b>{{ info.students }}</b>Students</div><div><b>{{ info.entered }}</b>Marks aa chuke</div><div><b>{{ info.pending }}</b>Baaki / Pending</div></div>
+{% if not info.subs %}<div class="err" style="margin-top:12px">Is class ke subjects set nahi hain — pehle School Setup me bharo.</div>{% endif %}
+{% if not info.students %}<div class="err" style="margin-top:12px">Is class me students nahi hain — pehle Students page par bharo.</div>{% endif %}</div>
+<div class="box"><h3>📋 Result format ke hisab se ye sheet banegi</h3><p class="sub" style="margin-bottom:6px">Design: <b>{{ theme.label }}</b> · Rank: <b>{{ 'haan' if opts.rank else 'nahi' }}</b> · Remarks: <b>{{ 'haan' if opts.remarks else 'nahi' }}</b> · <a href="{{ url_for('setup') }}">Format badlo</a></p>
+{% if info.subs %}<div class="scroll"><table class="t"><tr><th>Subject</th><th>Marks columns (max)</th></tr>{% for s in info.subs %}<tr><td><b>{{ s.name }}</b></td><td>{% for c,m in s.maxes.items() %}{{ c }} <small>({{ m|n }})</small>{{ ' · ' if not loop.last }}{% endfor %}</td></tr>{% endfor %}</table></div>{% endif %}
+{% if S('coareas') %}<p class="sub" style="margin-top:8px">Co-scholastic (grade): {{ S('coareas').replace(',', ', ') }}</p>{% endif %}</div>
+<div class="grid">
+<div class="box"><h3>1️⃣ Marks Sheet download karo</h3><p class="sub">School ke logo ke sath PDF. Roll no. aur naam pehle se chhape hain, har subject ke column aur max marks bane hain, co-scholastic grade aur remarks bhi. Print karke haath se bharo (absent = AB).</p>
+<a class="btn or" href="{{ url_for('marks_sheet', **{'class': cls, 'exam': exam}) }}">⬇ Marks Sheet (PDF)</a></div>
+<div class="box"><h3>2️⃣ Bhari sheet ki photo upload karo</h3><p class="sub">Poori sheet ki seedhi, roshni wali photo (JPG/PNG). Sheet kai "Part" me ho to sab parts ki photos ek sath chuno. AI padhega, phir aap check karke save karoge.</p>
+{% if ai %}<form method="post" action="{{ url_for('marks_scan') }}" enctype="multipart/form-data" onsubmit="this.querySelector('button').textContent='⏳ AI padh raha hai... (10-40 sec)';this.querySelector('button').disabled=true">
+<input type="hidden" name="class" value="{{ cls }}"><input type="hidden" name="exam" value="{{ exam }}"><input type="file" name="photos" accept="image/*" multiple required><button class="alt">🤖 Photo upload — AI se padhao</button></form>
+{% else %}<div class="err">Gemini key set nahi hai. App folder me <code>.env</code> file banao: <code>GEMINI_API_KEY=apni_key</code> (README dekho).</div>{% endif %}</div></div>
+<div class="box"><h3>Ya bina photo ke, seedha page par bharo</h3><p class="sub">Marks ki table khulegi — wahin type karke save kar sakte ho (ya purane marks badal sakte ho).</p>
+<a class="btn gh" href="{{ url_for('marks_review', **{'class': cls, 'exam': exam}) }}">✍️ Table me marks bharo</a>
+<a class="btn" href="{{ url_for('results', **{'class': cls, 'exam': exam}) }}">🏅 Result dekho</a></div>
+{% endif %}{% endblock %}

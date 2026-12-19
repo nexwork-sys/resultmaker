@@ -1,0 +1,30 @@
+{% extends 'base.html' %}{% block title %}Students{% endblock %}{% block body %}
+<div class="box"><h2>👥 Students (Class Teacher)</h2>
+{% if not cl %}<div class="err">Pehle School Setup me class banao.</div>{% else %}
+<form method="get" class="row"><div style="max-width:260px"><label>Class</label><select name="class" onchange="this.form.submit()">{% for k in cl %}<option {{ 'selected' if k==cls }}>{{ k }}</option>{% endfor %}</select></div></form>{% endif %}</div>
+{% if cls %}
+{% if not draft %}
+<div class="grid">
+<div class="box"><h3>1️⃣ Form download karo</h3><p class="sub">School ke logo ke sath khali Student Details form (PDF). Print karo, students ki details haath se bharo. Form me ye columns hain: <b>{{ fields|map(attribute=1)|join(', ') }}</b> (School Setup → Result Format me badal sakte ho).</p>
+<form method="get" action="{{ url_for('students_sheet') }}" class="row"><input type="hidden" name="class" value="{{ cls }}">
+<div style="max-width:120px"><label>Kitni rows</label><input type="number" name="rows" value="40" min="10" max="100"></div><div style="flex:0"><button class="or">⬇ Form (PDF)</button></div></form></div>
+<div class="box"><h3>2️⃣ Bhare form ki photo upload karo</h3><p class="sub">Poori sheet ki seedhi, roshni wali photo (JPG/PNG). Ek se zyada page ho to saari photos ek sath chuno. AI padh lega, phir aap check karke save karoge.</p>
+{% if ai %}<form method="post" action="{{ url_for('students_scan') }}" enctype="multipart/form-data" onsubmit="this.querySelector('button').textContent='⏳ AI padh raha hai... (10-30 sec)';this.querySelector('button').disabled=true">
+<input type="hidden" name="class" value="{{ cls }}"><input type="file" name="photos" accept="image/*" multiple required><button class="alt">🤖 Photo upload — AI se padhao</button></form>
+{% else %}<div class="err">Gemini key set nahi hai. App folder me <code>.env</code> file banao aur usme <code>GEMINI_API_KEY=apni_key</code> likho (README dekho). Tab tak neeche table me seedha bhar sakte ho.</div>{% endif %}</div></div>
+{% else %}
+<div class="box" style="border-color:#f59e0b;background:#fffbeb"><h3>🤖 AI ne photo se {{ stu|length }} students padhe</h3>
+<p class="sub">Galti ho to seedha table me theek karo. Save dabane par ye students save ho jayenge (same roll no. ho to update). <a href="{{ url_for('students', **{'class': cls}) }}">← Draft chhodo</a></p>
+<div style="display:flex;gap:8px;flex-wrap:wrap">{% for im in draft.images %}<a target="_blank" href="{{ url_for('scan_img', name=im) }}"><img src="{{ url_for('scan_img', name=im) }}" style="height:110px;border:1px solid #ddd;border-radius:6px"></a>{% endfor %}</div></div>
+{% endif %}
+
+<form method="post" class="box"><input type="hidden" name="class" value="{{ cls }}">
+<h3>{{ stu|length }} students {% if draft %}(AI draft){% else %}— Class {{ cls }}{% endif %}</h3>
+<div class="scroll"><table class="t" id="g"><tr>{% for f in fields %}<th{% if f[0]=='roll' %} style="width:70px"{% endif %}>{{ f[1] }}</th>{% endfor %}{% if not draft %}<th>Hatao</th>{% endif %}</tr>
+{% for s in stu %}<tr>{% for f in fields %}<td>{% if f[0]=='roll' %}<input type="hidden" name="id" value="{{ s.id }}">{% endif %}<input name="{{ f[0] }}" value="{{ s[f[0]] or '' }}"{% if f[0]=='dob' %} placeholder="DD-MM-YYYY"{% endif %}></td>{% endfor %}{% if not draft %}<td style="text-align:center"><input type="checkbox" name="del" value="{{ s.id }}"></td>{% endif %}</tr>{% endfor %}
+</table></div>
+<button type="button" class="gh sm" style="margin-top:8px" onclick="add(5)">+ 5 Rows</button> <button class="alt">💾 Save sab students</button></form>
+<script>const FL={{ fields|map(attribute=0)|list|tojson }};
+function add(k){const t=document.getElementById('g');for(let i=0;i<k;i++){const r=t.insertRow();let h='';FL.forEach(f=>{h+='<td>'+(f==='roll'?'<input type="hidden" name="id" value="">':'')+'<input name="'+f+'"'+(f==='dob'?' placeholder="DD-MM-YYYY"':'')+'></td>'});{% if not draft %}h+='<td></td>';{% endif %}r.innerHTML=h}}
+{% if not stu %}add(8){% elif not draft %}add(2){% endif %}</script>
+{% endif %}{% endblock %}
